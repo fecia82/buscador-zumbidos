@@ -63,7 +63,10 @@ button:focus-visible,input:focus-visible,summary:focus-visible,canvas:focus-visi
 canvas{display:block;width:100%}
 #map{height:300px;border-radius:12px;background:#0f1826}
 #hist{height:64px}
-#spec{height:200px;touch-action:manipulation}
+#spec{height:110px;touch-action:manipulation}
+#wfall{height:240px;touch-action:manipulation;border-radius:8px;background:#0f1826}
+.scale{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted)}
+.scale i{flex:1;height:8px;border-radius:4px;background:linear-gradient(90deg,#0f1826,#1f3b73 20%,#4f8fd9 40%,#5fd0a0 58%,#f0b03f 75%,#f0553a 90%,#fff0dc)}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .rows{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
 .row{display:grid;grid-template-columns:1fr auto auto;gap:4px 10px;align-items:center}
@@ -143,7 +146,9 @@ ul.tips{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:8px}
     <div>
       <p class="small muted" id="hint"></p>
       <canvas id="spec" tabindex="0" aria-label="Espectro en directo entre 20 y 1000 hercios"></canvas>
-      <p class="small muted">Los picos estrechos son tonos constantes. Toca la gráfica o uno de estos para seguir otro.</p>
+      <canvas id="wfall" tabindex="0" aria-label="Cascada: espectro de los últimos 30 segundos, lo más reciente arriba"></canvas>
+      <div class="scale"><span>débil</span><i></i><span>fuerte</span></div>
+      <p class="small muted">Arriba, el espectro de ahora. Debajo, la cascada: cada fila es un instante y lo más reciente entra por arriba. Una raya vertical que no se mueve es un tono constante. Toca cualquiera de las dos gráficas, o uno de estos, para seguir otro tono.</p>
       <div class="chips" id="chips"></div>
       <button class="btn ghost" id="redetect" type="button">Volver a detectar aquí</button>
     </div>
@@ -318,7 +323,7 @@ async function start(demo) {
   }
   S.sp = { df: S.df, db: new Float32Array(S.K) };
   S.slow = { df: S.df, db: new Float32Array(S.K) }; S.slowP = new Float64Array(S.K);
-  resetSession();
+  wfInit(); resetSession();
   $('intro').hidden = true; $('app').hidden = false; $('simTag').hidden = !demo; $('soundBtn').disabled = demo;
   renderMarks(); beginDetect();
   S.timer = setInterval(tick, 66);
@@ -414,6 +419,7 @@ function tick() {
     S.dead = top < -150 ? S.dead + 1 : 0;
   }
   for (k = 0; k < S.K; k++) { var p = Math.pow(10, S.sp.db[k] / 10); S.slowP[k] = S.n ? S.slowP[k] + 0.1 * (p - S.slowP[k]) : p; S.slow.db[k] = 10 * Math.log10(S.slowP[k] + 1e-20); }
+  if (S.n % 4 === 0) wfRow();
   if (S.phase === 'detect') {
     if (!S.demo && S.dead > 0) { S.t0 = now; $('detectMsg').textContent = S.dead > 30 ? 'No me llega sonido del micrófono. Toca la pantalla una vez.' : 'Quédate quieto y en silencio unos segundos.'; }
     if (now - S.t0 > 500) { for (k = 0; k < S.K; k++) S.acc[k] += Math.pow(10, S.sp.db[k] / 10); S.accN++; }
@@ -509,7 +515,7 @@ function render(now) {
   $('map').hidden = !hasMap; $('mapNote').hidden = hasMap || S.n < 45;
   if (hasMap) drawMap(h);
   drawHist(col);
-  if ($('specBox').open && S.n % 2 === 0) drawSpec();
+  if ($('specBox').open) { if (S.n % 2 === 0) drawSpec(); if (S.n % 4 === 0) drawWfall(); }
   if (S.n % 15 === 0) {
     $('vib').textContent = S.vib2 === null || S.vib2 === undefined ? '–' : fmt(Math.sqrt(S.vib2) * 1000, 0);
     var d = [];
@@ -614,6 +620,58 @@ function drawSpec() {
     var fxp = Math.round(sx(S.f0, w)) + 0.5; g.setLineDash([4, 3]); g.strokeStyle = '#eef2f7'; g.lineWidth = 1; g.beginPath(); g.moveTo(fxp, SPAD.t); g.lineTo(fxp, h - SPAD.b); g.stroke(); g.setLineDash([]);
   }
 }
+/* Waterfall: one row of colour per instant, newest on top, same frequency axis as the spectrum. */
+var WF = { w: 720, rows: 120, rh: 2, cv: null };
+function wfInit() {
+  var i, x, k;
+  WF.cv = document.createElement('canvas'); WF.cv.width = WF.w; WF.cv.height = WF.rows * WF.rh; WF.g = WF.cv.getContext('2d');
+  WF.g.fillStyle = '#0f1826'; WF.g.fillRect(0, 0, WF.w, WF.cv.height);
+  WF.img = WF.g.createImageData(WF.w, WF.rh);
+  var st = [[0, 15, 24, 38], [0.2, 31, 59, 115], [0.4, 79, 143, 217], [0.58, 95, 208, 160], [0.75, 240, 176, 63], [0.9, 240, 85, 58], [1, 255, 240, 220]];
+  WF.lut = new Uint8Array(768);
+  for (i = 0; i < 256; i++) {
+    var t = i / 255; k = 0; while (k < st.length - 2 && t > st[k + 1][0]) k++;
+    var u = (t - st[k][0]) / (st[k + 1][0] - st[k][0]);
+    for (x = 0; x < 3; x++) WF.lut[i * 3 + x] = Math.round(st[k][x + 1] + (st[k + 1][x + 1] - st[k][x + 1]) * u);
+  }
+  WF.map = new Float32Array(WF.w + 1);
+  for (x = 0; x <= WF.w; x++) WF.map[x] = FLO * Math.pow(FHI / FLO, x / WF.w) / S.df;
+  WF.lo = null; WF.hi = -Infinity;
+}
+function wfRow() {
+  var db = S.slow.db, K = db.length, b0 = Math.ceil(FLO / S.df), b1 = Math.min(K - 1, Math.floor(FHI / S.df)), i, x, r, o;
+  var med = median(db.subarray(b0, b1 + 1)), mx = -Infinity;
+  for (i = b0; i <= b1; i++) if (db[i] > mx) mx = db[i];
+  WF.lo = WF.lo === null ? med - 4 : WF.lo + 0.05 * (med - 4 - WF.lo);
+  WF.hi = Math.max(mx + 2, WF.hi - 0.05);
+  var lo = WF.lo, span = Math.max(30, WF.hi - lo), d = WF.img.data;
+  function at(c) { var i0 = Math.min(K - 2, Math.floor(c)); return db[i0] + (db[i0 + 1] - db[i0]) * (c - i0); }
+  for (x = 0; x < WF.w; x++) {
+    var a = WF.map[x], b = WF.map[x + 1], v = Math.max(at(a), at(b));
+    for (i = Math.ceil(a); i <= b && i < K; i++) if (db[i] > v) v = db[i];
+    var t = Math.max(0, Math.min(255, Math.round((v - lo) / span * 255))) * 3;
+    for (r = 0; r < WF.rh; r++) { o = (r * WF.w + x) * 4; d[o] = WF.lut[t]; d[o + 1] = WF.lut[t + 1]; d[o + 2] = WF.lut[t + 2]; d[o + 3] = 255; }
+  }
+  WF.g.drawImage(WF.cv, 0, WF.rh);
+  WF.g.putImageData(WF.img, 0, 0);
+}
+function drawWfall() {
+  var c = prep($('wfall')); if (!c || !WF.cv) return;
+  var g = c.g, w = c.w, h = c.h, pw = w - SPAD.l - SPAD.r;
+  g.drawImage(WF.cv, 0, 0, WF.w, WF.cv.height, SPAD.l, 0, pw, h);
+  g.globalAlpha = 0.22; g.strokeStyle = '#eef2f7'; g.lineWidth = 1;
+  [50, 100, 200, 500].forEach(function (f) { var x = Math.round(sx(f, w)) + 0.5; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); });
+  g.globalAlpha = 1;
+  if (S.f0) {
+    var fx = sx(S.f0, w); g.fillStyle = '#eef2f7';
+    g.beginPath(); g.moveTo(fx - 6, 0); g.lineTo(fx + 6, 0); g.lineTo(fx, 9); g.closePath(); g.fill();
+    g.beginPath(); g.moveTo(fx - 6, h); g.lineTo(fx + 6, h); g.lineTo(fx, h - 9); g.closePath(); g.fill();
+  }
+  g.font = '600 11px system-ui, sans-serif'; g.textAlign = 'right'; g.fillStyle = '#eef2f7'; g.shadowColor = '#0d1420'; g.shadowBlur = 4;
+  g.textBaseline = 'top'; g.fillText('ahora', w - SPAD.r - 5, 5);
+  g.textBaseline = 'bottom'; g.fillText('hace 30 s', w - SPAD.r - 5, h - 5);
+  g.shadowBlur = 0;
+}
 function renderMarks() {
   $('marksPanel').hidden = !S.marks.length;
   var a = document.activeElement; if (a && a.dataset && a.dataset.mark) return;
@@ -658,11 +716,13 @@ $('soundBtn').addEventListener('click', function () {
   S.sound = !S.sound; this.setAttribute('aria-pressed', S.sound ? 'true' : 'false');
   if (S.sound && S.ctx) { S.ctx.resume().catch(function () {}); S.nextBeep = 0; }
 });
-$('spec').addEventListener('click', function (ev) {
-  var r = this.getBoundingClientRect(); setF0(FLO * Math.pow(FHI / FLO, (ev.clientX - r.left - SPAD.l) / (r.width - SPAD.l - SPAD.r)));
+['spec', 'wfall'].forEach(function (id) {
+  $(id).addEventListener('click', function (ev) {
+    var r = this.getBoundingClientRect(); setF0(FLO * Math.pow(FHI / FLO, (ev.clientX - r.left - SPAD.l) / (r.width - SPAD.l - SPAD.r)));
+  });
 });
 $('chips').addEventListener('click', function (ev) { var b = ev.target.closest('[data-f]'); if (b) setF0(parseFloat(b.dataset.f)); });
-$('specBox').addEventListener('toggle', function () { if (this.open && S.phase !== 'idle') drawSpec(); });
+$('specBox').addEventListener('toggle', function () { if (this.open && S.phase !== 'idle') { drawSpec(); drawWfall(); } });
 ['modeLevel', 'modeContrast'].forEach(function (id) {
   $(id).addEventListener('change', function () { if (!this.checked) return; S.mode = this.value; S.marks = []; renderMarks(); resetSession(); $('sub').textContent = S.mode === 'level' ? 'respecto al punto más fuerte' : 'de contraste, respecto al mejor punto'; });
 });
