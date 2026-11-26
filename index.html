@@ -1,0 +1,675 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Zumbidos">
+<meta name="theme-color" content="#0d1420">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="icon" href="icon.png">
+<title>Buscador de zumbidos</title>
+<style>
+/* One dark instrument screen for a phone held in the hand: reading on top, map of the walk below, tools folded away. */
+:root{
+  --bg:#0d1420; --panel:#162030; --line:#28374e; --ink:#eef2f7; --muted:#8fa0b5;
+  --cold:#4f8fd9; --warm:#f0b03f; --hot:#f0553a; --heat:#4f8fd9;
+  --round:ui-rounded,"SF Pro Rounded",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --body:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--ink);font-family:var(--body);font-size:16px;line-height:1.4;-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent}
+main{max-width:480px;margin:0 auto;padding:calc(14px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) calc(32px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left));display:flex;flex-direction:column;gap:12px}
+h1{font-family:var(--round);font-size:32px;line-height:1.1;margin:0;text-wrap:balance}
+h2{font-family:var(--round);font-size:17px;margin:0}
+p{margin:0}
+.muted{color:var(--muted)} .small{font-size:14px}
+.num{font-family:var(--round);font-variant-numeric:tabular-nums}
+[hidden]{display:none!important}
+button{font:inherit;color:inherit;cursor:pointer;touch-action:manipulation}
+button:focus-visible,input:focus-visible,summary:focus-visible,canvas:focus-visible{outline:3px solid var(--warm);outline-offset:2px}
+
+.intro{display:flex;flex-direction:column;gap:18px;padding-top:24px}
+.intro ol{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:10px}
+.btn{display:flex;justify-content:center;align-items:center;gap:8px;width:100%;border:0;border-radius:14px;padding:15px 16px;font-weight:650;font-size:17px;background:var(--warm);color:#1a1205}
+.btn.ghost{background:transparent;color:var(--ink);border:1.5px solid var(--line);font-weight:550;font-size:15px;padding:12px}
+.btn[aria-pressed="true"]{border-color:var(--warm);color:var(--warm)}
+.btn[disabled]{opacity:.5}
+.link{background:none;border:0;padding:6px 0;color:var(--muted);text-decoration:underline;font-size:15px;text-align:left}
+.error{color:var(--warm);border:1px solid var(--warm);border-radius:10px;padding:10px 12px;font-size:15px}
+
+.top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.chip{border:1.5px solid var(--line);border-radius:999px;padding:5px 12px;font-size:14px;background:transparent;white-space:nowrap}
+.chip[aria-pressed="true"]{border-color:var(--warm);color:var(--warm)}
+.pill{font-size:13px;border:1px solid currentColor;border-radius:999px;padding:2px 10px;white-space:nowrap}
+.pill.clear{color:#5fd0a0} .pill.faint{color:var(--warm)} .pill.none{color:var(--muted);border-style:dashed}
+.pill.sim{color:var(--bg);background:var(--warm);border-color:var(--warm);font-weight:650}
+.top .stop{margin-left:auto}
+
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:10px}
+.read{display:flex;justify-content:space-between;align-items:flex-end;gap:12px}
+.read .big{font-size:56px;font-weight:700;line-height:.95;color:var(--heat);letter-spacing:-.02em}
+.read .unit{font-size:20px;font-weight:600;color:var(--heat)}
+.read .state{font-family:var(--round);font-size:26px;font-weight:700;text-align:right;color:var(--heat);line-height:1.05}
+.read .sub{font-size:13px;color:var(--muted)}
+.heat{position:relative;height:14px;border-radius:7px;background:linear-gradient(90deg,var(--cold),var(--warm) 60%,var(--hot))}
+.heat i{position:absolute;top:-4px;width:6px;height:22px;margin-left:-3px;border-radius:3px;background:var(--ink);box-shadow:0 0 0 2px var(--panel)}
+.heatlab{display:flex;justify-content:space-between;font-size:12px;color:var(--muted)}
+#guide{font-size:17px;font-weight:550;min-height:2.8em;text-wrap:balance}
+canvas{display:block;width:100%}
+#map{height:300px;border-radius:12px;background:#0f1826}
+#hist{height:64px}
+#spec{height:200px;touch-action:manipulation}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.rows{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+.row{display:grid;grid-template-columns:1fr auto auto;gap:4px 10px;align-items:center}
+.row input{font:inherit;font-weight:550;color:var(--ink);background:transparent;border:0;border-bottom:1px dashed var(--line);border-radius:0;padding:2px 0;min-width:0;width:100%}
+.row .bar{grid-column:1/-1;height:10px;border-radius:5px;background:var(--bg);overflow:hidden}
+.row .bar i{display:block;height:100%;border-radius:5px;background:var(--muted)}
+.row.best .bar i{background:var(--hot)}
+details{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:0 14px}
+summary{font-family:var(--round);font-weight:650;font-size:16px;padding:13px 0;cursor:pointer}
+details>div{display:flex;flex-direction:column;gap:10px;padding-bottom:14px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+fieldset{border:0;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+legend{padding:0;font-weight:600;margin-bottom:4px}
+label.opt{display:flex;gap:8px;align-items:flex-start}
+ul.tips{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:8px}
+#prog{height:8px;border-radius:4px;background:var(--bg);overflow:hidden}
+#prog i{display:block;height:100%;width:0;background:var(--warm)}
+</style>
+</head>
+<body>
+<main>
+
+<section class="intro" id="intro">
+  <h1>Buscador de zumbidos</h1>
+  <p class="muted">Sigue un zumbido por la casa en tiempo real. Mientras caminas te digo si sube o baja y dibujo dónde suena más.</p>
+  <ol>
+    <li>Ponte donde lo oigas, con la casa en silencio, y pulsa <strong>Empezar</strong>. Acepta el micrófono y el movimiento.</li>
+    <li>Quédate quieto 3 segundos mientras identifico el tono.</li>
+    <li>Camina despacio con el móvil plano delante de ti, como si fuera una brújula.</li>
+  </ol>
+  <p class="error" id="err" hidden role="alert"></p>
+  <button class="btn" id="startBtn" type="button">Empezar</button>
+  <button class="link" id="demoBtn" type="button">Ver una simulación sin usar el micrófono</button>
+</section>
+
+<section id="app" hidden>
+  <div style="display:flex;flex-direction:column;gap:12px">
+  <div class="top">
+    <button class="chip num" id="freqChip" type="button" aria-label="Frecuencia seguida. Tocar para ver el espectro">– Hz</button>
+    <span class="pill none" id="clarity">buscando</span>
+    <span class="pill sim" id="simTag" hidden>SIMULACIÓN</span>
+    <button class="chip stop" id="stopBtn" type="button">Parar</button>
+  </div>
+
+  <div class="panel" id="detectPanel">
+    <h2>Identificando el tono</h2>
+    <p class="muted" id="detectMsg">Quédate quieto y en silencio unos segundos.</p>
+    <div id="prog"><i></i></div>
+  </div>
+
+  <div class="panel" id="readPanel" hidden aria-live="off">
+    <div class="read">
+      <div><span class="big num" id="big">–</span> <span class="unit">dB</span><div class="sub" id="sub">respecto al punto más fuerte</div></div>
+      <div><div class="state" id="state">Estable</div><div class="sub" id="steps" style="text-align:right"></div></div>
+    </div>
+    <div>
+      <div class="heat"><i id="heatMark" style="left:0%"></i></div>
+      <div class="heatlab"><span>lejos</span><span>punto más fuerte</span></div>
+    </div>
+    <p id="guide" aria-live="polite">Midiendo…</p>
+    <canvas id="map" aria-label="Mapa del recorrido coloreado por intensidad del zumbido"></canvas>
+    <p class="small muted" id="mapNote" hidden>Sin brújula no puedo dibujar el recorrido. Sigo midiendo si sube o baja.</p>
+    <canvas id="hist" aria-label="Intensidad del zumbido en el último minuto"></canvas>
+    <div class="two">
+      <button class="btn ghost" id="markBtn" type="button">Marcar este sitio</button>
+      <button class="btn ghost" id="soundBtn" type="button" aria-pressed="false">Sonido guía</button>
+    </div>
+  </div>
+
+  <div class="panel" id="marksPanel" hidden>
+    <h2>Sitios marcados</h2>
+    <ul class="rows" id="marks"></ul>
+  </div>
+
+  <details id="specBox">
+    <summary>Espectro y tono seguido</summary>
+    <div>
+      <p class="small muted" id="hint"></p>
+      <canvas id="spec" tabindex="0" aria-label="Espectro en directo entre 20 y 1000 hercios"></canvas>
+      <p class="small muted">Los picos estrechos son tonos constantes. Toca la gráfica o uno de estos para seguir otro.</p>
+      <div class="chips" id="chips"></div>
+      <button class="btn ghost" id="redetect" type="button">Volver a detectar aquí</button>
+    </div>
+  </details>
+
+  <details>
+    <summary>Ajustes y sensores</summary>
+    <div>
+      <fieldset>
+        <legend>Qué mido</legend>
+        <label class="opt" for="modeLevel"><input type="radio" name="mode" id="modeLevel" value="level" checked> <span>Nivel del tono <span class="muted small">(lo normal)</span></span></label>
+        <label class="opt" for="modeContrast"><input type="radio" name="mode" id="modeContrast" value="contrast"> <span>Contraste con el ruido de fondo <span class="muted small">(si el móvil ajusta el volumen solo)</span></span></label>
+      </fieldset>
+      <p class="small"><strong>Vibración al apoyar:</strong> <span class="num" id="vib">–</span> mm/s² <span class="muted">Deja el móvil quieto sobre un aparato o contra una pared. Si aquí sube, el aparato vibra.</span></p>
+      <p class="small muted" id="diag"></p>
+      <button class="btn ghost" id="resetBtn" type="button">Reiniciar recorrido y máximo</button>
+    </div>
+  </details>
+
+  <details>
+    <summary>Consejos para acotar</summary>
+    <div>
+      <ul class="tips small">
+        <li>El número tarda cerca de un segundo en reaccionar. Camina despacio y párate cuando cambie.</li>
+        <li>Los tonos graves forman zonas fuertes y débiles dentro de una misma habitación. Fíate de la tendencia a lo largo de varios pasos, no de un paso suelto.</li>
+        <li>Cuando llegues a la zona más fuerte, acerca el micrófono (borde inferior) a cada aparato, enchufe, pared y suelo.</li>
+        <li>Prueba del cuadro eléctrico: deja el móvil quieto mirando esta pantalla y baja los interruptores uno a uno. Si el nivel cae de golpe, ese es el circuito.</li>
+        <li>Si es más fuerte pegado a una pared que en el centro, puede venir del otro lado o de un vecino.</li>
+        <li>El mapa sale de contar pasos y de la brújula. Es aproximado, se va desviando y cerca de metal o electrodomésticos la brújula falla. Reinícialo cuando deje de parecerse a tu casa.</li>
+      </ul>
+    </div>
+  </details>
+  </div>
+</section>
+</main>
+
+<script>
+/*CORE-START*/
+var FLO = 20, FHI = 1000, FMAX = 1200, STEP = 0.65;
+function median(arr) { var a = Array.prototype.slice.call(arr).sort(function (p, q) { return p - q; }); return a[a.length >> 1]; }
+function localFloor(sp, bin) {
+  var f = bin * sp.df, lo = Math.max(1, Math.floor(f / 1.22 / sp.df)), hi = Math.min(sp.db.length - 1, Math.ceil(f * 1.22 / sp.df));
+  return median(sp.db.subarray(lo, hi + 1));
+}
+// Level of the tone near f0: strongest bin in a small window plus its two neighbours, and how far it stands above the local noise.
+function toneLevel(sp, f0) {
+  var w = Math.max(2.5, f0 * 0.02), lo = Math.max(2, Math.round((f0 - w) / sp.df)), hi = Math.min(sp.db.length - 2, Math.round((f0 + w) / sp.df));
+  var best = lo;
+  for (var i = lo; i <= hi; i++) if (sp.db[i] > sp.db[best]) best = i;
+  var p = 0;
+  for (var j = best - 1; j <= best + 1; j++) p += Math.pow(10, sp.db[j] / 10);
+  return { db: 10 * Math.log10(p), f: best * sp.df, prom: sp.db[best] - localFloor(sp, best) };
+}
+function findPeaks(sp, minProm) {
+  var out = [], lo = Math.max(2, Math.ceil(28 / sp.df)), hi = Math.min(sp.db.length - 3, Math.floor(FHI / sp.df));
+  for (var i = lo; i <= hi; i++) {
+    var d = sp.db[i];
+    if (d <= sp.db[i - 1] || d < sp.db[i + 1]) continue;
+    var prom = d - localFloor(sp, i);
+    if (prom > minProm) out.push({ f: i * sp.df, prom: prom });
+  }
+  return out;
+}
+function mergePeaks(list, max) {
+  list.sort(function (a, b) { return b.prom - a.prom; });
+  var kept = [];
+  for (var i = 0; i < list.length && kept.length < max; i++) {
+    var ok = true;
+    for (var j = 0; j < kept.length; j++) if (Math.abs(Math.log(list[i].f / kept[j].f)) < 0.06) ok = false;
+    if (ok) kept.push(list[i]);
+  }
+  return kept;
+}
+// Step counter from the size of the acceleration vector (m/s2).
+function StepDetector() { this.g = null; this.s = 0; this.armed = true; this.last = -1e9; }
+StepDetector.prototype.update = function (mag, tMs, dt) {
+  if (this.g === null) this.g = mag;
+  this.g += (mag - this.g) * (1 - Math.exp(-dt / 0.8));
+  this.s += ((mag - this.g) - this.s) * (1 - Math.exp(-dt / 0.05));
+  if (!this.armed && this.s < 0.2) this.armed = true;
+  if (this.armed && this.s > 0.7 && tMs - this.last > 330) { this.armed = false; this.last = tMs; return true; }
+  return false;
+};
+// Least-squares plane through (x, y, level): which way does the level climb? Needs points spread in two directions.
+function gradientFit(pts) {
+  var n = pts.length, i;
+  if (n < 6) return null;
+  var mx = 0, my = 0, mv = 0, sw = 0, w;
+  for (i = 0; i < n; i++) { w = pts[i].w === undefined ? 1 : pts[i].w; sw += w; mx += w * pts[i].x; my += w * pts[i].y; mv += w * pts[i].v; }
+  if (sw < 3) return null;
+  mx /= sw; my /= sw; mv /= sw;
+  var sxx = 0, sxy = 0, syy = 0, sxv = 0, syv = 0;
+  for (i = 0; i < n; i++) {
+    var dx = pts[i].x - mx, dy = pts[i].y - my, dv = pts[i].v - mv; w = pts[i].w === undefined ? 1 : pts[i].w;
+    sxx += w * dx * dx; sxy += w * dx * dy; syy += w * dy * dy; sxv += w * dx * dv; syv += w * dy * dv;
+  }
+  sxx /= sw; sxy /= sw; syy /= sw; sxv /= sw; syv /= sw;
+  var tr = sxx + syy, det = sxx * syy - sxy * sxy;
+  var lmin = tr / 2 - Math.sqrt(Math.max(0, tr * tr / 4 - det));
+  if (lmin < 0.08 || det <= 0) return null;
+  var gx = (sxv * syy - syv * sxy) / det, gy = (syv * sxx - sxv * sxy) / det, mag = Math.hypot(gx, gy);
+  if (mag < 0.4) return null;
+  return { bearing: Math.atan2(gx, gy), mag: mag };
+}
+function wrap(a) { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; }
+function heatRGB(h) {
+  var A = [79, 143, 217], B = [240, 176, 63], C = [240, 85, 58], t, p, q;
+  h = Math.max(0, Math.min(1, h));
+  if (h < 0.6) { t = h / 0.6; p = A; q = B; } else { t = (h - 0.6) / 0.4; p = B; q = C; }
+  return 'rgb(' + Math.round(p[0] + (q[0] - p[0]) * t) + ',' + Math.round(p[1] + (q[1] - p[1]) * t) + ',' + Math.round(p[2] + (q[2] - p[2]) * t) + ')';
+}
+/*CORE-END*/
+
+var $ = function (id) { return document.getElementById(id); };
+var S = { phase: 'idle', demo: false, mode: 'level', sound: false, marks: [], nextMark: 1, peaks: [], f0: null, n: 0 };
+function fmt(n, d) { return n.toFixed(d === undefined ? 1 : d).replace('.', ',').replace('-', '−'); }
+function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+
+function resetSession() {
+  S.raw = []; S.L = null; S.promS = null; S.max = -Infinity; S.min = Infinity; S.maxAt = null;
+  S.hist = []; S.trend = 0; S.steps = 0; S.pos = { x: 0, y: 0 }; S.prev = { x: 0, y: 0 }; S.path = []; S.R = 3;
+  S.cap = null; S.target = null;
+  if (S.demo) simReset();
+}
+function heatOf(v) {
+  if (v === null || !isFinite(S.max)) return 0;
+  var range = Math.max(10, Math.min(30, S.max - S.min));
+  return Math.max(0, Math.min(1, (v - (S.max - range)) / range));
+}
+
+/* ---------- start / stop ---------- */
+function fail(msg) { var e = $('err'); e.textContent = msg; e.hidden = false; $('startBtn').disabled = false; }
+
+async function start(demo) {
+  $('err').hidden = true; $('startBtn').disabled = true;
+  S.demo = demo; S.n = 0; S.f0 = null; S.peaks = []; S.marks = []; S.heading = null; S.hs = null; S.motionOK = false; S.vib2 = null; S.vg = null; S.lastMo = 0;
+  S.stepDet = new StepDetector(); S.settings = null; S.dead = 0;
+  if (demo) {
+    S.df = 48000 / 32768; S.K = Math.ceil(FMAX / S.df) + 1;
+  } else {
+    if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return fail('Este navegador no deja usar el micrófono en esta página. Ábrela en Safari con la dirección https.');
+    var AC = window.AudioContext || window.webkitAudioContext;
+    try { S.ctx = new AC(); S.ctx.resume().catch(function () {}); } catch (e) { return fail('No pude iniciar el audio. Recarga la página e inténtalo otra vez.'); }
+    // Motion and compass permission has to be asked inside the tap.
+    try {
+      if (window.DeviceMotionEvent && typeof DeviceMotionEvent.requestPermission === 'function') {
+        var m = await DeviceMotionEvent.requestPermission();
+        if (m === 'granted' && window.DeviceOrientationEvent && typeof DeviceOrientationEvent.requestPermission === 'function') await DeviceOrientationEvent.requestPermission();
+      }
+    } catch (e) { /* carry on without motion */ }
+    window.addEventListener('devicemotion', onMotion);
+    window.addEventListener('deviceorientation', onOri);
+    window.addEventListener('deviceorientationabsolute', onOri);
+    try {
+      S.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }, video: false });
+    } catch (e) {
+      try { S.ctx.close(); } catch (x) {}
+      return fail(e && e.name === 'NotAllowedError'
+        ? 'No tengo permiso para el micrófono. En Safari toca el icono a la izquierda de la dirección, «Ajustes del sitio web», y pon Micrófono en «Permitir». Luego recarga.'
+        : 'No pude abrir el micrófono (' + (e && e.name || 'error') + '). Cierra otras apps que lo estén usando y recarga.');
+    }
+    try { S.settings = S.stream.getAudioTracks()[0].getSettings(); } catch (e) { S.settings = null; }
+    try { if (S.ctx.state !== 'running') await S.ctx.resume(); } catch (e) {}
+    var src = S.ctx.createMediaStreamSource(S.stream), mute = S.ctx.createGain();
+    S.an = S.ctx.createAnalyser(); S.an.fftSize = 32768; S.an.smoothingTimeConstant = 0; mute.gain.value = 0;
+    src.connect(S.an); S.an.connect(mute); mute.connect(S.ctx.destination);
+    S.buf = new Float32Array(S.an.frequencyBinCount);
+    S.df = S.ctx.sampleRate / S.an.fftSize; S.K = Math.ceil(FMAX / S.df) + 1;
+    S.nextBeep = 0;
+    if (S.settings && S.settings.autoGainControl === true && S.settings.echoCancellation === true) { S.mode = 'contrast'; $('modeContrast').checked = true; }
+    wake();
+  }
+  S.sp = { df: S.df, db: new Float32Array(S.K) };
+  S.slow = { df: S.df, db: new Float32Array(S.K) }; S.slowP = new Float64Array(S.K);
+  resetSession();
+  $('intro').hidden = true; $('app').hidden = false; $('simTag').hidden = !demo; $('soundBtn').disabled = demo;
+  renderMarks(); beginDetect();
+  S.timer = setInterval(tick, 66);
+}
+function stop() {
+  clearInterval(S.timer); S.phase = 'idle';
+  window.removeEventListener('devicemotion', onMotion); window.removeEventListener('deviceorientation', onOri); window.removeEventListener('deviceorientationabsolute', onOri);
+  if (S.stream) { S.stream.getTracks().forEach(function (t) { t.stop(); }); S.stream = null; }
+  if (S.ctx) { try { S.ctx.close(); } catch (e) {} S.ctx = null; }
+  if (S.lock) { try { S.lock.release(); } catch (e) {} S.lock = null; }
+  S.sound = false; $('soundBtn').setAttribute('aria-pressed', 'false');
+  $('app').hidden = true; $('intro').hidden = false; $('startBtn').disabled = false;
+}
+function wake() { if (navigator.wakeLock && navigator.wakeLock.request) navigator.wakeLock.request('screen').then(function (l) { S.lock = l; }).catch(function () {}); }
+document.addEventListener('visibilitychange', function () {
+  if (document.visibilityState === 'visible' && S.phase !== 'idle' && !S.demo) { wake(); if (S.ctx && S.ctx.state !== 'running') S.ctx.resume().catch(function () {}); }
+});
+document.addEventListener('touchend', function () { if (S.ctx && S.ctx.state !== 'running') S.ctx.resume().catch(function () {}); });
+
+/* ---------- sensors ---------- */
+function onOri(e) {
+  var h = null;
+  if (typeof e.webkitCompassHeading === 'number' && !isNaN(e.webkitCompassHeading)) {
+    if (typeof e.webkitCompassAccuracy === 'number' && e.webkitCompassAccuracy < 0) return;
+    h = e.webkitCompassHeading; S.compAcc = e.webkitCompassAccuracy;
+  } else if (e.absolute === true && typeof e.alpha === 'number') h = 360 - e.alpha;
+  if (h === null) return;
+  var r = h * Math.PI / 180;
+  if (S.hs === null) { S.hs = Math.sin(r); S.hc = Math.cos(r); } else { S.hs += 0.2 * (Math.sin(r) - S.hs); S.hc += 0.2 * (Math.cos(r) - S.hc); }
+  S.heading = Math.atan2(S.hs, S.hc);
+}
+function onMotion(e) {
+  var a = e.accelerationIncludingGravity;
+  if (!a || a.x === null || a.x === undefined) return;
+  var t = performance.now(), mag = Math.hypot(a.x, a.y, a.z), dt = S.lastMo ? Math.min(0.1, (t - S.lastMo) / 1000) : 0.016;
+  S.lastMo = t; S.motionOK = true;
+  if (S.vg === null) { S.vg = mag; S.vib2 = 0; }
+  S.vg += (mag - S.vg) * (1 - Math.exp(-dt / 0.15));
+  var hp = mag - S.vg; S.vib2 += (hp * hp - S.vib2) * (1 - Math.exp(-dt / 1.0));
+  if (S.stepDet.update(mag, t, dt) && S.phase === 'track') onStep(t);
+}
+function onStep(t) {
+  S.steps++;
+  S.prev = { x: S.pos.x, y: S.pos.y };
+  if (S.heading !== null) { S.pos.x += STEP * Math.sin(S.heading); S.pos.y += STEP * Math.cos(S.heading); }
+  // The reading lags about one step behind, so it belongs to where we just were.
+  if (S.L !== null && S.raw.length >= 9) { S.path.push({ x: S.prev.x, y: S.prev.y, v: S.L, step: S.steps }); if (S.path.length > 1500) S.path.shift(); }
+}
+
+/* ---------- measuring ---------- */
+function beginDetect() {
+  S.phase = 'detect'; S.t0 = performance.now(); S.acc = new Float64Array(S.K); S.accN = 0;
+  $('detectPanel').hidden = false; $('readPanel').hidden = true;
+}
+function finishDetect() {
+  var avg = new Float32Array(S.K);
+  for (var k = 0; k < S.K; k++) avg[k] = 10 * Math.log10(S.acc[k] / Math.max(1, S.accN) + 1e-20);
+  S.peaks = mergePeaks(findPeaks({ df: S.df, db: avg }, 7), 5);
+  S.f0 = S.peaks.length ? S.peaks[0].f : null;
+  S.phase = 'track'; resetSession();
+  $('detectPanel').hidden = true; $('readPanel').hidden = false;
+  if (!S.f0) $('specBox').open = true;
+  renderTone();
+}
+function setF0(f) {
+  if (!(f >= FLO && f <= FHI)) return;
+  var lo = Math.max(2, Math.round(f * 0.96 / S.df)), hi = Math.min(S.K - 2, Math.round(f * 1.04 / S.df)), b = lo;
+  for (var i = lo; i <= hi; i++) if (S.slow.db[i] > S.slow.db[b]) b = i;
+  S.f0 = b * S.df; resetSession(); renderTone();
+}
+function mainsHint(f) {
+  var k = Math.round(f / 50);
+  if (k >= 1 && k <= 10 && Math.abs(f - k * 50) <= Math.max(2, f * 0.015))
+    return (k === 1 ? 'Coincide con la red eléctrica (50 Hz)' : 'Coincide con ' + k + ' × 50 Hz, un armónico de la red eléctrica') + '. Suele venir de transformadores, cargadores, neveras, luces LED o fluorescentes.';
+  return 'No es múltiplo de 50 Hz. Apunta más a algo mecánico: un motor, un ventilador, una bomba o un extractor.';
+}
+function renderTone() {
+  $('freqChip').textContent = S.f0 ? fmt(S.f0, 0) + ' Hz' : 'sin tono';
+  $('hint').textContent = S.f0 ? 'Sigo el tono de ' + fmt(S.f0, 0) + ' Hz. ' + mainsHint(S.f0) : 'No he encontrado un tono que destaque. Acércate a donde más se oiga y vuelve a detectar, o toca la gráfica.';
+  $('chips').innerHTML = S.peaks.map(function (p) {
+    var on = S.f0 && Math.abs(p.f - S.f0) < 2.5;
+    return '<button class="chip num" type="button" aria-pressed="' + (on ? 'true' : 'false') + '" data-f="' + p.f + '">' + fmt(p.f, 0) + ' Hz · +' + fmt(p.prom, 0) + ' dB</button>';
+  }).join('');
+}
+
+function tick() {
+  var now = performance.now(), k;
+  if (S.demo) simFrame(now);
+  else {
+    S.an.getFloatFrequencyData(S.buf);
+    var top = -999;
+    for (k = 0; k < S.K; k++) { var v = S.buf[k]; v = (v > -200 && v < 60) ? v : -160; S.sp.db[k] = v; if (v > top) top = v; }
+    S.dead = top < -150 ? S.dead + 1 : 0;
+  }
+  for (k = 0; k < S.K; k++) { var p = Math.pow(10, S.sp.db[k] / 10); S.slowP[k] = S.n ? S.slowP[k] + 0.1 * (p - S.slowP[k]) : p; S.slow.db[k] = 10 * Math.log10(S.slowP[k] + 1e-20); }
+  if (S.phase === 'detect') {
+    if (!S.demo && S.dead > 0) { S.t0 = now; $('detectMsg').textContent = S.dead > 30 ? 'No me llega sonido del micrófono. Toca la pantalla una vez.' : 'Quédate quieto y en silencio unos segundos.'; }
+    if (now - S.t0 > 500) { for (k = 0; k < S.K; k++) S.acc[k] += Math.pow(10, S.sp.db[k] / 10); S.accN++; }
+    $('prog').firstElementChild.style.width = Math.min(100, (now - S.t0) / 35) + '%';
+    if (now - S.t0 > 3500) finishDetect();
+  } else if (S.f0) measure(now);
+  S.n++;
+  render(now);
+}
+function measure(now) {
+  var lv = toneLevel(S.sp, S.f0), v = S.mode === 'level' ? lv.db : lv.prom;
+  S.raw.push(v); if (S.raw.length > 9) S.raw.shift();
+  var m = median(S.raw);
+  S.L = S.L === null ? m : S.L + 0.35 * (m - S.L);
+  S.promS = S.promS === null ? lv.prom : S.promS + 0.12 * (lv.prom - S.promS);
+  if (lv.prom > 12) S.f0 += 0.05 * (lv.f - S.f0);
+  if (S.raw.length >= 9) {
+    if (S.L > S.max) { S.max = S.L; S.maxAt = { step: S.steps, x: S.prev.x, y: S.prev.y }; }
+    if (S.L < S.min) S.min = S.L;
+  }
+  if (S.n % 3 === 0 && S.raw.length >= 9) {
+    S.hist.push(S.L); if (S.hist.length > 300) S.hist.shift();
+    var h = S.hist, n = h.length;
+    if (n >= 16) {
+      var a = 0, b = 0, i;
+      for (i = 1; i <= 8; i++) { a += h[n - i]; b += h[n - 8 - i]; }
+      var d = (a - b) / 8;
+      if (d > 1.2) S.trend = 1; else if (d < -1.2) S.trend = -1; else if (Math.abs(d) < 0.6) S.trend = 0;
+    }
+    S.target = computeTarget();
+  }
+  if (S.cap) {
+    S.cap.sum += v; S.cap.n++;
+    if (now - S.cap.t0 > 3000) {
+      S.marks.push({ id: S.nextMark, name: 'Sitio ' + S.nextMark, v: S.cap.sum / S.cap.n, x: S.pos.x, y: S.pos.y }); S.nextMark++;
+      S.cap = null; $('markBtn').disabled = false; $('markBtn').textContent = 'Marcar este sitio'; renderMarks();
+    }
+  }
+  if (S.sound && S.ctx && S.promS >= 8 && S.ctx.currentTime >= S.nextBeep) { var ht = heatOf(S.L); beep(ht); S.nextBeep = S.ctx.currentTime + 0.9 - 0.75 * ht; }
+}
+function computeTarget() {
+  if (S.heading === null || S.L === null) return null;
+  var near = [], i, p, d2;
+  // Nearby points count most: the level does not change evenly across a house.
+  for (i = Math.max(0, S.path.length - 80); i < S.path.length; i++) { p = S.path[i]; d2 = Math.pow(p.x - S.pos.x, 2) + Math.pow(p.y - S.pos.y, 2); if (d2 < 20) near.push({ x: p.x, y: p.y, v: p.v, w: Math.exp(-d2 / 6) }); }
+  var g = gradientFit(near);
+  if (g) return { type: 'grad', bearing: g.bearing };
+  if (S.maxAt) { var dx = S.maxAt.x - S.pos.x, dy = S.maxAt.y - S.pos.y, d = Math.hypot(dx, dy); if (d > 0.9) return { type: 'max', bearing: Math.atan2(dx, dy), dist: d }; }
+  return null;
+}
+function beep(h) {
+  var t = S.ctx.currentTime, o = S.ctx.createOscillator(), g = S.ctx.createGain();
+  o.frequency.value = 1400 + 1400 * h; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.2, t + 0.008); g.gain.linearRampToValueAtTime(0, t + 0.06);
+  o.connect(g); g.connect(S.ctx.destination); o.start(t); o.stop(t + 0.07);
+}
+
+/* ---------- screen ---------- */
+function dirWord(rel) {
+  var a = Math.abs(rel) * 180 / Math.PI;
+  if (a < 35) return 'delante';
+  if (a > 145) return 'detrás';
+  return rel > 0 ? 'a tu derecha' : 'a tu izquierda';
+}
+function guidance() {
+  if (!S.demo && S.dead > 30) return 'No me llega sonido del micrófono. Toca la pantalla; si sigue igual, pulsa Parar y vuelve a empezar.';
+  if (!S.f0) return 'No encuentro un tono claro. Abre «Espectro» más abajo y toca el pico que sospeches, o acércate y vuelve a detectar.';
+  if (S.L === null || S.raw.length < 9 || !isFinite(S.max)) return 'Midiendo…';
+  var drop = S.max - S.L, back = S.maxAt ? S.steps - S.maxAt.step : 0, tg = S.target, rel = tg ? wrap(tg.bearing - S.heading) : 0;
+  if (S.promS < 8 && drop > 6) return 'Aquí casi no se distingue. Vuelve hacia donde sonaba más.';
+  if (S.trend > 0) return 'Sube. Sigue por aquí.';
+  if (S.trend < 0) return drop > 2 && back >= 2 ? 'Baja. El punto más fuerte quedó ' + back + ' pasos atrás.' : 'Baja. Te estás alejando.';
+  if (drop <= 1.5) return S.motionOK && S.steps < 3 ? 'Camina despacio y mira si sube o baja.' : 'Este es el punto más fuerte hasta ahora. Prueba un paso hacia cada lado.';
+  if (tg && tg.type === 'grad') return 'Estable. Parece más fuerte ' + dirWord(rel) + '.';
+  if (tg && tg.type === 'max') return 'Estable, ' + fmt(drop) + ' dB bajo el máximo, que queda ' + dirWord(rel) + ' a unos ' + Math.max(1, Math.round(tg.dist)) + ' m.';
+  return 'Estable, ' + fmt(drop) + ' dB bajo el máximo. Camina para comparar.';
+}
+var lastGuide = '';
+function render(now) {
+  if (S.phase !== 'track') return;
+  var ready = S.L !== null && S.raw.length >= 9 && isFinite(S.max), h = ready ? heatOf(S.L) : 0, col = heatRGB(h);
+  document.documentElement.style.setProperty('--heat', ready ? col : '#8fa0b5');
+  var relDb = ready ? Math.min(0, S.L - S.max) : 0; $('big').textContent = ready ? (relDb > -0.05 ? '0,0' : fmt(relDb)) : '–';
+  $('state').textContent = !ready ? '' : S.trend > 0 ? 'Sube ▲' : S.trend < 0 ? 'Baja ▼' : 'Estable';
+  $('steps').textContent = S.motionOK ? S.steps + (S.steps === 1 ? ' paso' : ' pasos') : '';
+  $('heatMark').style.left = (1 + h * 98).toFixed(1) + '%';
+  var c = $('clarity'), p = S.promS;
+  if (!S.f0 || p === null) { c.className = 'pill none'; c.textContent = 'sin tono'; }
+  else if (p >= 12) { c.className = 'pill clear'; c.textContent = 'tono claro'; }
+  else if (p >= 8) { c.className = 'pill faint'; c.textContent = 'tono débil'; }
+  else { c.className = 'pill none'; c.textContent = 'no se distingue'; }
+  if (S.n % 5 === 0) { var gtxt = guidance(); if (gtxt !== lastGuide) { $('guide').textContent = gtxt; lastGuide = gtxt; } }
+  var hasMap = S.heading !== null;
+  $('map').hidden = !hasMap; $('mapNote').hidden = hasMap || S.n < 45;
+  if (hasMap) drawMap(h);
+  drawHist(col);
+  if ($('specBox').open && S.n % 2 === 0) drawSpec();
+  if (S.n % 15 === 0) {
+    $('vib').textContent = S.vib2 === null || S.vib2 === undefined ? '–' : fmt(Math.sqrt(S.vib2) * 1000, 0);
+    var d = [];
+    if (S.demo) d.push('Simulación: no uso el micrófono ni los sensores.');
+    else {
+      d.push('Micrófono a ' + fmt(S.ctx.sampleRate, 0) + ' Hz, resolución ' + fmt(S.df) + ' Hz.');
+      if (S.settings) {
+        var on = [];
+        if (S.settings.echoCancellation === true) on.push('cancelación de eco');
+        if (S.settings.noiseSuppression === true) on.push('reducción de ruido');
+        if (S.settings.autoGainControl === true) on.push('volumen automático');
+        d.push(on.length ? 'El navegador mantiene activo: ' + on.join(', ') + '. Usa «Contraste» si el nivel se comporta raro.' : 'Procesado de voz desactivado.');
+      }
+      d.push(S.heading !== null ? 'Brújula activa' + (S.compAcc > 0 ? ' (±' + fmt(S.compAcc, 0) + '°).' : '.') : 'Brújula no disponible.');
+      d.push(S.motionOK ? 'Sensor de movimiento activo.' : 'Sensor de movimiento sin permiso o no disponible.');
+    }
+    $('diag').textContent = d.join(' ');
+  }
+}
+function prep(cv) {
+  var r = cv.getBoundingClientRect(), d = window.devicePixelRatio || 1, w = Math.round(r.width * d), h = Math.round(r.height * d);
+  if (!w || !h) return null;
+  if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+  var g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, r.width, r.height);
+  return { g: g, w: r.width, h: r.height };
+}
+function drawMap(heat) {
+  var c = prep($('map')); if (!c) return;
+  var g = c.g, w = c.w, h = c.h, cx = w / 2, cy = h * 0.6, th = S.heading;
+  var fx = Math.sin(th), fy = Math.cos(th), rx = Math.cos(th), ry = -Math.sin(th), i, p, q;
+  var far = 0;
+  for (i = 0; i < S.path.length; i++) far = Math.max(far, Math.hypot(S.path[i].x - S.pos.x, S.path[i].y - S.pos.y));
+  for (i = 0; i < S.marks.length; i++) far = Math.max(far, Math.hypot(S.marks[i].x - S.pos.x, S.marks[i].y - S.pos.y));
+  S.R += (Math.max(3, far * 1.12) - S.R) * 0.15;
+  var sc = (Math.min(w / 2, cy) - 16) / S.R;
+  function P(x, y) { var dx = x - S.pos.x, dy = y - S.pos.y; return [cx + sc * (dx * rx + dy * ry), cy - sc * (dx * fx + dy * fy)]; }
+  var ring = S.R <= 5 ? 1 : S.R <= 12 ? 2 : 5;
+  g.font = '11px system-ui, sans-serif'; g.textBaseline = 'bottom'; g.textAlign = 'left'; g.lineWidth = 1;
+  for (i = 1; i <= 12 && i * ring * sc < Math.hypot(w, h); i++) {
+    g.strokeStyle = '#22314a'; g.beginPath(); g.arc(cx, cy, i * ring * sc, 0, 7); g.stroke();
+    if (cy - i * ring * sc > 12) { g.fillStyle = '#5f7088'; g.fillText(i * ring + ' m', cx + 4, cy - i * ring * sc - 2); }
+  }
+  // north marker on the rim
+  var rim = Math.min(w / 2, cy) - 8; g.fillStyle = '#8fa0b5'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '600 12px system-ui, sans-serif';
+  g.fillText('N', cx - Math.sin(th) * rim, cy - Math.cos(th) * rim);
+  if (S.path.length > 1) {
+    g.strokeStyle = '#3a4c68'; g.lineWidth = 1.5; g.lineJoin = 'round'; g.beginPath();
+    for (i = 0; i < S.path.length; i++) { q = P(S.path[i].x, S.path[i].y); if (i) g.lineTo(q[0], q[1]); else g.moveTo(q[0], q[1]); }
+    q = P(S.pos.x, S.pos.y); g.lineTo(q[0], q[1]); g.stroke();
+  }
+  for (i = 0; i < S.path.length; i++) { p = S.path[i]; q = P(p.x, p.y); g.fillStyle = heatRGB(heatOf(p.v)); g.beginPath(); g.arc(q[0], q[1], 5.5, 0, 7); g.fill(); }
+  if (S.maxAt && S.path.length) {
+    q = P(S.maxAt.x, S.maxAt.y); g.strokeStyle = '#eef2f7'; g.lineWidth = 2; g.beginPath(); g.arc(q[0], q[1], 10, 0, 7); g.stroke();
+    if (Math.hypot(q[0] - cx, q[1] - cy) > 26) { g.fillStyle = '#eef2f7'; g.font = '600 11px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'bottom'; g.fillText('máx', q[0], q[1] - 13); }
+  }
+  g.font = '12px system-ui, sans-serif'; g.textAlign = 'left'; g.textBaseline = 'middle';
+  for (i = 0; i < S.marks.length; i++) { p = S.marks[i]; q = P(p.x, p.y); g.fillStyle = '#eef2f7'; g.fillRect(q[0] - 4, q[1] - 4, 8, 8); g.fillText(p.name, q[0] + 8, q[1]); }
+  var tg = S.target;
+  if (tg) {
+    var rel = wrap(tg.bearing - th), ux = Math.sin(rel), uy = -Math.cos(rel), L0 = 20, L1 = 78;
+    g.strokeStyle = '#eef2f7'; g.fillStyle = '#eef2f7'; g.lineWidth = 3; g.lineCap = 'round';
+    g.setLineDash(tg.type === 'max' ? [6, 6] : []);
+    g.beginPath(); g.moveTo(cx + ux * L0, cy + uy * L0); g.lineTo(cx + ux * (L1 - 8), cy + uy * (L1 - 8)); g.stroke(); g.setLineDash([]);
+    g.beginPath(); g.moveTo(cx + ux * L1, cy + uy * L1); g.lineTo(cx + ux * (L1 - 14) - uy * 8, cy + uy * (L1 - 14) + ux * 8); g.lineTo(cx + ux * (L1 - 14) + uy * 8, cy + uy * (L1 - 14) - ux * 8); g.closePath(); g.fill();
+  }
+  g.fillStyle = heatRGB(heat); g.strokeStyle = '#0d1420'; g.lineWidth = 2;
+  g.beginPath(); g.moveTo(cx, cy - 13); g.lineTo(cx + 9, cy + 9); g.lineTo(cx, cy + 4); g.lineTo(cx - 9, cy + 9); g.closePath(); g.fill(); g.stroke();
+}
+function drawHist(col) {
+  var c = prep($('hist')); if (!c) return;
+  var g = c.g, w = c.w, h = c.h, n = S.hist.length;
+  g.strokeStyle = '#28374e'; g.lineWidth = 1; g.beginPath(); g.moveTo(0, h - 0.5); g.lineTo(w, h - 0.5); g.stroke();
+  if (n < 2 || !isFinite(S.max)) return;
+  var top = S.max + 2, bot = top - Math.max(14, Math.min(34, S.max - S.min + 6));
+  function y(v) { return 4 + (top - Math.max(bot, v)) / (top - bot) * (h - 10); }
+  function x(i) { return (300 - n + i) / 299 * (w - 8); }
+  g.setLineDash([3, 4]); g.strokeStyle = '#5f7088'; g.beginPath(); g.moveTo(0, y(S.max)); g.lineTo(w, y(S.max)); g.stroke(); g.setLineDash([]);
+  g.beginPath(); for (var i = 0; i < n; i++) { if (i) g.lineTo(x(i), y(S.hist[i])); else g.moveTo(x(i), y(S.hist[i])); }
+  g.strokeStyle = '#c4cfdc'; g.lineWidth = 2; g.lineJoin = 'round'; g.stroke();
+  g.lineTo(x(n - 1), h); g.lineTo(x(0), h); g.closePath(); g.globalAlpha = 0.12; g.fillStyle = '#c4cfdc'; g.fill(); g.globalAlpha = 1;
+  g.fillStyle = col; g.beginPath(); g.arc(x(n - 1), y(S.hist[n - 1]), 4.5, 0, 7); g.fill();
+}
+var SPAD = { l: 6, r: 6, t: 8, b: 22 };
+function sx(f, w) { return SPAD.l + Math.log(f / FLO) / Math.log(FHI / FLO) * (w - SPAD.l - SPAD.r); }
+function drawSpec() {
+  var c = prep($('spec')); if (!c) return;
+  var g = c.g, w = c.w, h = c.h, sp = S.slow, i, hi = -Infinity;
+  for (i = Math.ceil(FLO / sp.df); i * sp.df <= FHI && i < sp.db.length; i++) if (sp.db[i] > hi) hi = sp.db[i];
+  if (!isFinite(hi)) return;
+  var top = hi + 4, bot = top - 70, ph = h - SPAD.t - SPAD.b;
+  function y(db) { return SPAD.t + (top - Math.max(bot, db)) / (top - bot) * ph; }
+  g.font = '11px system-ui, sans-serif'; g.textBaseline = 'top'; g.lineWidth = 1;
+  [20, 50, 100, 200, 500, 1000].forEach(function (f) {
+    var x = Math.round(sx(f, w)) + 0.5; g.strokeStyle = '#28374e'; g.beginPath(); g.moveTo(x, SPAD.t); g.lineTo(x, h - SPAD.b); g.stroke();
+    g.fillStyle = '#8fa0b5'; g.textAlign = f === 20 ? 'left' : f === 1000 ? 'right' : 'center'; g.fillText(f + (f === 1000 ? ' Hz' : ''), x, h - SPAD.b + 5);
+  });
+  g.beginPath(); var first = true, x = 0;
+  for (i = Math.ceil(FLO / sp.df); i * sp.df <= FHI && i < sp.db.length; i++) { x = sx(i * sp.df, w); if (first) { g.moveTo(x, y(sp.db[i])); first = false; } else g.lineTo(x, y(sp.db[i])); }
+  g.strokeStyle = '#f0b03f'; g.lineWidth = 1.5; g.lineJoin = 'round'; g.stroke();
+  g.lineTo(x, h - SPAD.b); g.lineTo(sx(FLO, w), h - SPAD.b); g.closePath(); g.globalAlpha = 0.12; g.fillStyle = '#f0b03f'; g.fill(); g.globalAlpha = 1;
+  if (S.f0) {
+    var fxp = Math.round(sx(S.f0, w)) + 0.5; g.setLineDash([4, 3]); g.strokeStyle = '#eef2f7'; g.lineWidth = 1; g.beginPath(); g.moveTo(fxp, SPAD.t); g.lineTo(fxp, h - SPAD.b); g.stroke(); g.setLineDash([]);
+  }
+}
+function renderMarks() {
+  $('marksPanel').hidden = !S.marks.length;
+  var a = document.activeElement; if (a && a.dataset && a.dataset.mark) return;
+  var list = S.marks.slice().sort(function (p, q) { return q.v - p.v; }), top = list[0];
+  $('marks').innerHTML = list.map(function (m) {
+    var rel = m.v - top.v, w = Math.max(4, Math.min(100, (rel + 30) / 30 * 100));
+    return '<li class="row' + (m === top ? ' best' : '') + '"><input type="text" id="mark-' + m.id + '" data-mark="' + m.id + '" value="' + esc(m.name) + '" aria-label="Nombre del sitio">' +
+      '<span class="num small">' + (m === top && list.length > 1 ? 'máximo' : list.length > 1 ? fmt(rel) + ' dB' : '') + '</span>' +
+      '<button class="link" type="button" data-del="' + m.id + '">Quitar</button><div class="bar"><i style="width:' + w + '%"></i></div></li>';
+  }).join('');
+}
+
+/* ---------- simulation (no microphone): a walk towards a made-up source ---------- */
+var SIM = {};
+function simReset() { SIM = { x: 0, y: 0, i: 1, tStep: 0, way: [[0, 0], [0, 4.5], [-2.4, 4.5], [-2.4, 8], [1.6, 8], [3.1, 6.9]], src: { x: 3.6, y: 6.6 }, seed: 7 }; S.heading = 0; S.motionOK = true; }
+function rnd() { SIM.seed = (SIM.seed * 1664525 + 1013904223) >>> 0; return (SIM.seed + 0.5) / 4294967296; }
+function simFrame(now) {
+  var d = Math.hypot(SIM.src.x - SIM.x, SIM.src.y - SIM.y), tone = -40 - 20 * Math.log10(Math.max(0.4, d)), b = Math.round(100 / S.df), k;
+  for (k = 0; k < S.K; k++) S.sp.db[k] = -84 - 3 * Math.log2(Math.max(20, k * S.df) / 100) + 10 * Math.log10(-Math.log(rnd()));
+  var add = [[0, 0], [1, -6], [-1, -6], [2, -22], [-2, -22]];
+  for (k = 0; k < add.length; k++) S.sp.db[b + add[k][0]] = 10 * Math.log10(Math.pow(10, S.sp.db[b + add[k][0]] / 10) + Math.pow(10, (tone + add[k][1]) / 10));
+  var b2 = Math.round(200 / S.df); S.sp.db[b2] = 10 * Math.log10(Math.pow(10, S.sp.db[b2] / 10) + Math.pow(10, (tone - 14) / 10));
+  if (S.phase === 'track' && S.raw && S.raw.length >= 9 && SIM.i < SIM.way.length && now - SIM.tStep > 560) {
+    var t = SIM.way[SIM.i], dx = t[0] - SIM.x, dy = t[1] - SIM.y, dist = Math.hypot(dx, dy);
+    if (dist < STEP * 0.6) { SIM.i++; return; }
+    S.heading = Math.atan2(dx, dy); SIM.x += dx / dist * STEP; SIM.y += dy / dist * STEP; SIM.tStep = now; onStep(now);
+  }
+}
+
+/* ---------- controls ---------- */
+$('startBtn').addEventListener('click', function () { start(false); });
+$('demoBtn').addEventListener('click', function () { start(true); });
+$('stopBtn').addEventListener('click', stop);
+$('freqChip').addEventListener('click', function () { var b = $('specBox'); b.open = true; b.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+$('redetect').addEventListener('click', beginDetect);
+$('resetBtn').addEventListener('click', resetSession);
+$('markBtn').addEventListener('click', function () {
+  if (S.cap || !S.f0 || S.phase !== 'track') return;
+  S.cap = { sum: 0, n: 0, t0: performance.now() }; this.disabled = true; this.textContent = 'Quieto 3 segundos…';
+});
+$('soundBtn').addEventListener('click', function () {
+  S.sound = !S.sound; this.setAttribute('aria-pressed', S.sound ? 'true' : 'false');
+  if (S.sound && S.ctx) { S.ctx.resume().catch(function () {}); S.nextBeep = 0; }
+});
+$('spec').addEventListener('click', function (ev) {
+  var r = this.getBoundingClientRect(); setF0(FLO * Math.pow(FHI / FLO, (ev.clientX - r.left - SPAD.l) / (r.width - SPAD.l - SPAD.r)));
+});
+$('chips').addEventListener('click', function (ev) { var b = ev.target.closest('[data-f]'); if (b) setF0(parseFloat(b.dataset.f)); });
+$('specBox').addEventListener('toggle', function () { if (this.open && S.phase !== 'idle') drawSpec(); });
+['modeLevel', 'modeContrast'].forEach(function (id) {
+  $(id).addEventListener('change', function () { if (!this.checked) return; S.mode = this.value; S.marks = []; renderMarks(); resetSession(); $('sub').textContent = S.mode === 'level' ? 'respecto al punto más fuerte' : 'de contraste, respecto al mejor punto'; });
+});
+$('marks').addEventListener('input', function (ev) { var id = ev.target.dataset.mark; if (!id) return; S.marks.forEach(function (m) { if (String(m.id) === id) m.name = ev.target.value || 'Sin nombre'; }); });
+$('marks').addEventListener('focusout', function () { setTimeout(renderMarks, 0); });
+$('marks').addEventListener('click', function (ev) { var id = ev.target.dataset.del; if (!id) return; S.marks = S.marks.filter(function (m) { return String(m.id) !== id; }); renderMarks(); });
+if (/[?&]demo\b/.test(location.search)) start(true);
+</script>
+</body>
+</html>
