@@ -82,8 +82,10 @@ fieldset{border:0;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
 legend{padding:0;font-weight:600;margin-bottom:4px}
 label.opt{display:flex;gap:8px;align-items:flex-start}
 ul.tips{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:8px}
-#prog{height:8px;border-radius:4px;background:var(--bg);overflow:hidden}
-#prog i{display:block;height:100%;width:0;background:var(--warm)}
+#prog,#deepProg{height:8px;border-radius:4px;background:var(--bg);overflow:hidden}
+#prog i,#deepProg i{display:block;height:100%;width:0;background:var(--warm)}
+#deep{height:150px}
+#deepBox{display:flex;flex-direction:column;gap:10px;border-top:1px solid var(--line);padding-top:12px}
 </style>
 </head>
 <body>
@@ -127,6 +129,7 @@ ul.tips{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:8px}
       <div class="heatlab"><span>lejos</span><span>punto más fuerte</span></div>
     </div>
     <p id="guide" aria-live="polite">Midiendo…</p>
+    <button class="btn" id="deepBtn2" type="button" hidden>Escucha profunda (20 s)</button>
     <canvas id="map" aria-label="Mapa del recorrido coloreado por intensidad del zumbido"></canvas>
     <p class="small muted" id="mapNote" hidden>Sin brújula no puedo dibujar el recorrido. Sigo midiendo si sube o baja.</p>
     <canvas id="hist" aria-label="Intensidad del zumbido en el último minuto"></canvas>
@@ -145,18 +148,36 @@ ul.tips{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:8px}
     <summary>Espectro y tono seguido</summary>
     <div>
       <p class="small muted" id="hint"></p>
+      <div class="chips" role="group" aria-label="Rango de frecuencias">
+        <button class="chip" id="rangeLow" type="button" aria-pressed="true">Graves, hasta 1000 Hz</button>
+        <button class="chip" id="rangeAll" type="button" aria-pressed="false">Todo, hasta 16 000 Hz</button>
+      </div>
       <canvas id="spec" tabindex="0" aria-label="Espectro en directo entre 20 y 1000 hercios"></canvas>
       <canvas id="wfall" tabindex="0" aria-label="Cascada: espectro de los últimos 30 segundos, lo más reciente arriba"></canvas>
       <div class="scale"><span>débil</span><i></i><span>fuerte</span></div>
       <p class="small muted">Arriba, el espectro de ahora. Debajo, la cascada: cada fila es un instante y lo más reciente entra por arriba. Una raya vertical que no se mueve es un tono constante. Toca cualquiera de las dos gráficas, o uno de estos, para seguir otro tono.</p>
       <div class="chips" id="chips"></div>
       <button class="btn ghost" id="redetect" type="button">Volver a detectar aquí</button>
+      <button class="btn ghost" id="deepBtn" type="button">Escucha profunda (20 s)</button>
+      <div id="deepBox" hidden>
+        <h2>Escucha profunda</h2>
+        <p class="small" id="deepMsg" aria-live="polite"></p>
+        <div id="deepProg"><i></i></div>
+        <canvas id="deep" hidden aria-label="Tonos que destacan sobre el ruido, de 20 a 16000 hercios"></canvas>
+        <div class="chips" id="deepChips"></div>
+      </div>
     </div>
   </details>
 
   <details>
     <summary>Ajustes y sensores</summary>
     <div>
+      <fieldset>
+        <legend>Sensibilidad</legend>
+        <label class="opt" for="sens0"><input type="radio" name="sens" id="sens0" value="0" checked> <span>Normal <span class="muted small">(reacciona en 1 s)</span></span></label>
+        <label class="opt" for="sens1"><input type="radio" name="sens" id="sens1" value="1"> <span>Alta <span class="muted small">(zumbidos suaves; reacciona en unos 3 s)</span></span></label>
+        <label class="opt" for="sens2"><input type="radio" name="sens" id="sens2" value="2"> <span>Máxima <span class="muted small">(muy suaves; unos 6 s, párate en cada punto)</span></span></label>
+      </fieldset>
       <fieldset>
         <legend>Qué mido</legend>
         <label class="opt" for="modeLevel"><input type="radio" name="mode" id="modeLevel" value="level" checked> <span>Nivel del tono <span class="muted small">(lo normal)</span></span></label>
@@ -173,6 +194,7 @@ ul.tips{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:8px}
     <div>
       <ul class="tips small">
         <li>El número tarda cerca de un segundo en reaccionar. Camina despacio y párate cuando cambie.</li>
+        <li>Si el zumbido es muy suave: con la app escuchando, abre el Centro de control del iPhone y toca «Controles de Safari». Si te deja, pon el modo de micrófono en «Espectro amplio» y sube la ganancia de entrada. «Aislamiento de voz» borra justo los sonidos constantes.</li>
         <li>Los tonos graves forman zonas fuertes y débiles dentro de una misma habitación. Fíate de la tendencia a lo largo de varios pasos, no de un paso suelto.</li>
         <li>Cuando llegues a la zona más fuerte, acerca el micrófono (borde inferior) a cada aparato, enchufe, pared y suelo.</li>
         <li>Prueba del cuadro eléctrico: deja el móvil quieto mirando esta pantalla y baja los interruptores uno a uno. Si el nivel cae de golpe, ese es el circuito.</li>
@@ -187,10 +209,10 @@ ul.tips{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:8px}
 
 <script>
 /*CORE-START*/
-var FLO = 20, FHI = 1000, FMAX = 1200, STEP = 0.65;
+var FLO = 20, FHI = 1000, FMAX = 16500, STEP = 0.65;
 function median(arr) { var a = Array.prototype.slice.call(arr).sort(function (p, q) { return p - q; }); return a[a.length >> 1]; }
 function localFloor(sp, bin) {
-  var f = bin * sp.df, lo = Math.max(1, Math.floor(f / 1.22 / sp.df)), hi = Math.min(sp.db.length - 1, Math.ceil(f * 1.22 / sp.df));
+  var half = Math.max(3, Math.min(40, Math.round(bin * 0.2))), lo = Math.max(1, bin - half), hi = Math.min(sp.db.length - 1, bin + half);
   return median(sp.db.subarray(lo, hi + 1));
 }
 // Level of the tone near f0: strongest bin in a small window plus its two neighbours, and how far it stands above the local noise.
@@ -260,17 +282,93 @@ function heatRGB(h) {
   if (h < 0.6) { t = h / 0.6; p = A; q = B; } else { t = (h - 0.6) / 0.4; p = B; q = C; }
   return 'rgb(' + Math.round(p[0] + (q[0] - p[0]) * t) + ',' + Math.round(p[1] + (q[1] - p[1]) * t) + ',' + Math.round(p[2] + (q[2] - p[2]) * t) + ')';
 }
+var fftState = null;
+function fft(re, im) {
+  var n = re.length, i, j, k;
+  if (!fftState || fftState.n !== n) {
+    var bits = Math.round(Math.log2(n)), rev = new Uint32Array(n), c = new Float64Array(n / 2), s = new Float64Array(n / 2);
+    for (i = 0; i < n; i++) rev[i] = (rev[i >> 1] >> 1) | ((i & 1) << (bits - 1));
+    for (i = 0; i < n / 2; i++) { c[i] = Math.cos(2 * Math.PI * i / n); s[i] = Math.sin(2 * Math.PI * i / n); }
+    fftState = { n: n, rev: rev, c: c, s: s };
+  }
+  var R = fftState.rev, C = fftState.c, S2 = fftState.s, t;
+  for (i = 0; i < n; i++) { j = R[i]; if (i < j) { t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; } }
+  for (var size = 2; size <= n; size <<= 1) {
+    var half = size >> 1, step = n / size;
+    for (i = 0; i < n; i += size) {
+      for (j = 0, k = 0; j < half; j++, k += step) {
+        var a = i + j, b = a + half, tr = re[b] * C[k] + im[b] * S2[k], ti = im[b] * C[k] - re[b] * S2[k];
+        re[b] = re[a] - tr; im[b] = im[a] - ti; re[a] += tr; im[a] += ti;
+      }
+    }
+  }
+}
+// Long averaged spectrum of a recording: many overlapped long FFTs, so weak steady tones rise above the noise.
+function welchLong(x, len, sr, N) {
+  var df = sr / N, K = Math.min(N / 2, Math.ceil(FMAX / df) + 1), acc = new Float64Array(K), re = new Float64Array(N), im = new Float64Array(N), w = new Float64Array(N), sw = 0, i, k, frames = 0;
+  for (i = 0; i < N; i++) { w[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / N); sw += w[i]; }
+  for (var s0 = 0; s0 + N <= len; s0 += N / 2) {
+    for (i = 0; i < N; i++) { re[i] = x[s0 + i] * w[i]; im[i] = 0; }
+    fft(re, im);
+    for (k = 0; k < K; k++) acc[k] += re[k] * re[k] + im[k] * im[k];
+    frames++;
+  }
+  if (!frames) return null;
+  var db = new Float32Array(K), norm = frames * sw * sw / 4;
+  for (k = 0; k < K; k++) db[k] = 10 * Math.log10(acc[k] / norm + 1e-30);
+  return { df: df, db: db, frames: frames };
+}
+// Narrow lines in a long spectrum, measured against a coarse running median of the noise.
+function deepFloor(sp) {
+  var db = sp.db, K = db.length, G = 16, W = 64, ng = Math.ceil(K / G) + 1, fl = new Float32Array(ng);
+  for (var j = 0; j < ng; j++) { var c = Math.min(K - 1, j * G); fl[j] = median(db.subarray(Math.max(1, c - W), Math.min(K, c + W + 1))); }
+  return function (i) { var g = i / G, g0 = Math.min(ng - 2, Math.floor(g)); return fl[g0] + (fl[g0 + 1] - fl[g0]) * (g - g0); };
+}
+function deepPeaks(sp, floorAt, minProm, max) {
+  var db = sp.db, out = [], lo = Math.max(3, Math.ceil(FLO / sp.df)), hi = db.length - 3;
+  for (var i = lo; i < hi; i++) {
+    var d = db[i];
+    if (d <= db[i - 1] || d < db[i + 1]) continue;
+    var prom = d - floorAt(i);
+    if (prom > minProm) { var a = db[i - 1], b = db[i + 1]; out.push({ f: (i + 0.5 * (a - b) / (a - 2 * d + b)) * sp.df, prom: prom }); }
+  }
+  return mergePeaks(out, max);
+}
+// Narrow-band level at f0 from the last T seconds of raw audio: shift f0 down to zero, average, then look a little either side.
+function zoomTone(rb, wpos, filled, sr, f0, T) {
+  var D = Math.round(sr / 64), fb = sr / D, M = Math.floor(T * fb), n = M * D, L = rb.length;
+  if (filled < n) return null;
+  var zr = new Float64Array(M), zi = new Float64Array(M), dphi = 2 * Math.PI * f0 / sr, cd = Math.cos(dphi), sd = Math.sin(dphi), c = 1, s = 0, p = ((wpos - n) % L + L) % L, m, i, t;
+  for (m = 0; m < M; m++) {
+    var ar = 0, ai = 0;
+    for (i = 0; i < D; i++) { var x = rb[p]; ar += x * c; ai -= x * s; t = c * cd - s * sd; s = s * cd + c * sd; c = t; if (++p === L) p = 0; }
+    t = 1 / Math.hypot(c, s); c *= t; s *= t;
+    var w = (0.5 - 0.5 * Math.cos(2 * Math.PI * (m + 0.5) / M)) / D; zr[m] = ar * w; zi[m] = ai * w;
+  }
+  function pw(delta) {
+    var a = 2 * Math.PI * delta / fb, ca = Math.cos(a), sa = Math.sin(a), cr = 1, ci = 0, xr = 0, xi = 0, q, u;
+    for (q = 0; q < M; q++) { xr += zr[q] * cr + zi[q] * ci; xi += zi[q] * cr - zr[q] * ci; u = cr * ca - ci * sa; ci = ci * ca + cr * sa; cr = u; }
+    var sc = Math.PI * delta / fb, droop = sc ? Math.sin(sc) / sc : 1;
+    return (xr * xr + xi * xi) * 16 / (M * M) / (droop * droop);
+  }
+  var Tw = M / fb, W = Math.min(2, Math.max(0.5, f0 * 0.003)), step = 1 / (4 * Tw), best = 0, bd = 0, d, v, fl = [];
+  for (d = -W; d <= W + 1e-9; d += step) { v = pw(d); if (v > best) { best = v; bd = d; } }
+  for (i = 0; i < 16; i++) { d = W + 2 + i / Tw; fl.push(pw(d)); fl.push(pw(-d)); }
+  return { db: 10 * Math.log10(best + 1e-30), f: f0 + bd, prom: 10 * Math.log10((best + 1e-30) / (median(fl) + 1e-30)) };
+}
 /*CORE-END*/
 
 var $ = function (id) { return document.getElementById(id); };
-var S = { phase: 'idle', demo: false, mode: 'level', sound: false, marks: [], nextMark: 1, peaks: [], f0: null, n: 0 };
+var S = { phase: 'idle', demo: false, mode: 'level', sens: 0, sound: false, marks: [], nextMark: 1, peaks: [], f0: null, n: 0, raw: [], rawN: 9 };
+function sensOn() { return S.sens > 0 && !S.demo && !!S.proc; }
+function isReady() { return S.raw.length >= S.rawN; }
 function fmt(n, d) { return n.toFixed(d === undefined ? 1 : d).replace('.', ',').replace('-', '−'); }
 function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
 
 function resetSession() {
   S.raw = []; S.L = null; S.promS = null; S.max = -Infinity; S.min = Infinity; S.maxAt = null;
   S.hist = []; S.trend = 0; S.steps = 0; S.pos = { x: 0, y: 0 }; S.prev = { x: 0, y: 0 }; S.path = []; S.R = 3;
-  S.cap = null; S.target = null;
+  S.cap = null; S.target = null; S.v = null; S.rawN = sensOn() ? 3 : 9;
   if (S.demo) simReset();
 }
 function heatOf(v) {
@@ -285,7 +383,7 @@ function fail(msg) { var e = $('err'); e.textContent = msg; e.hidden = false; $(
 async function start(demo) {
   $('err').hidden = true; $('startBtn').disabled = true;
   S.demo = demo; S.n = 0; S.f0 = null; S.peaks = []; S.marks = []; S.heading = null; S.hs = null; S.motionOK = false; S.vib2 = null; S.vg = null; S.lastMo = 0;
-  S.stepDet = new StepDetector(); S.settings = null; S.dead = 0;
+  S.stepDet = new StepDetector(); S.settings = null; S.dead = 0; S.proc = null; S.deep = null; FHI = 1000;
   if (demo) {
     S.df = 48000 / 32768; S.K = Math.ceil(FMAX / S.df) + 1;
   } else {
@@ -317,19 +415,23 @@ async function start(demo) {
     src.connect(S.an); S.an.connect(mute); mute.connect(S.ctx.destination);
     S.buf = new Float32Array(S.an.frequencyBinCount);
     S.df = S.ctx.sampleRate / S.an.fftSize; S.K = Math.ceil(FMAX / S.df) + 1;
-    S.nextBeep = 0;
+    S.nextBeep = 0; S.sr = S.ctx.sampleRate;
+    // Raw samples for the high-sensitivity tools.
+    S.rb = new Float32Array(Math.round(S.sr * 8)); S.rbPos = 0; S.rbFill = 0;
+    if (S.ctx.createScriptProcessor) { S.proc = S.ctx.createScriptProcessor(4096, 1, 1); S.proc.onaudioprocess = onAudio; src.connect(S.proc); S.proc.connect(mute); }
     if (S.settings && S.settings.autoGainControl === true && S.settings.echoCancellation === true) { S.mode = 'contrast'; $('modeContrast').checked = true; }
     wake();
   }
   S.sp = { df: S.df, db: new Float32Array(S.K) };
-  S.slow = { df: S.df, db: new Float32Array(S.K) }; S.slowP = new Float64Array(S.K);
+  S.slow = { df: S.df, db: new Float32Array(S.K) };
   wfInit(); resetSession();
   $('intro').hidden = true; $('app').hidden = false; $('simTag').hidden = !demo; $('soundBtn').disabled = demo;
+  $('deepBtn').disabled = $('deepBtn2').disabled = !S.proc; $('deepBox').hidden = true; setRange(1000);
   renderMarks(); beginDetect();
   S.timer = setInterval(tick, 66);
 }
 function stop() {
-  clearInterval(S.timer); S.phase = 'idle';
+  clearInterval(S.timer); S.phase = 'idle'; if (S.proc) { S.proc.onaudioprocess = null; S.proc = null; } S.deep = null;
   window.removeEventListener('devicemotion', onMotion); window.removeEventListener('deviceorientation', onOri); window.removeEventListener('deviceorientationabsolute', onOri);
   if (S.stream) { S.stream.getTracks().forEach(function (t) { t.stop(); }); S.stream = null; }
   if (S.ctx) { try { S.ctx.close(); } catch (e) {} S.ctx = null; }
@@ -342,6 +444,14 @@ document.addEventListener('visibilitychange', function () {
   if (document.visibilityState === 'visible' && S.phase !== 'idle' && !S.demo) { wake(); if (S.ctx && S.ctx.state !== 'running') S.ctx.resume().catch(function () {}); }
 });
 document.addEventListener('touchend', function () { if (S.ctx && S.ctx.state !== 'running') S.ctx.resume().catch(function () {}); });
+
+function onAudio(e) {
+  var x = e.inputBuffer.getChannelData(0), n = x.length, rb = S.rb, L = rb.length, p = S.rbPos, i;
+  for (i = 0; i < n; i++) { rb[p] = x[i]; if (++p === L) p = 0; }
+  S.rbPos = p; S.rbFill = Math.min(L, S.rbFill + n);
+  var d = S.deep;
+  if (d && d.rec) { var m = Math.min(d.buf.length - d.len, n); d.buf.set(m === n ? x : x.subarray(0, m), d.len); d.len += m; if (d.len >= d.buf.length) d.rec = false; }
+}
 
 /* ---------- sensors ---------- */
 function onOri(e) {
@@ -370,7 +480,7 @@ function onStep(t) {
   S.prev = { x: S.pos.x, y: S.pos.y };
   if (S.heading !== null) { S.pos.x += STEP * Math.sin(S.heading); S.pos.y += STEP * Math.cos(S.heading); }
   // The reading lags about one step behind, so it belongs to where we just were.
-  if (S.L !== null && S.raw.length >= 9) { S.path.push({ x: S.prev.x, y: S.prev.y, v: S.L, step: S.steps }); if (S.path.length > 1500) S.path.shift(); }
+  if (S.L !== null && isReady()) { S.path.push({ x: S.prev.x, y: S.prev.y, v: S.L, step: S.steps }); if (S.path.length > 1500) S.path.shift(); }
 }
 
 /* ---------- measuring ---------- */
@@ -382,7 +492,7 @@ function finishDetect() {
   var avg = new Float32Array(S.K);
   for (var k = 0; k < S.K; k++) avg[k] = 10 * Math.log10(S.acc[k] / Math.max(1, S.accN) + 1e-20);
   S.peaks = mergePeaks(findPeaks({ df: S.df, db: avg }, 7), 5);
-  S.f0 = S.peaks.length ? S.peaks[0].f : null;
+  S.f0 = S.peaks.length ? S.peaks[0].f : null; S.exact = false;
   S.phase = 'track'; resetSession();
   $('detectPanel').hidden = true; $('readPanel').hidden = false;
   if (!S.f0) $('specBox').open = true;
@@ -392,17 +502,23 @@ function setF0(f) {
   if (!(f >= FLO && f <= FHI)) return;
   var lo = Math.max(2, Math.round(f * 0.96 / S.df)), hi = Math.min(S.K - 2, Math.round(f * 1.04 / S.df)), b = lo;
   for (var i = lo; i <= hi; i++) if (S.slow.db[i] > S.slow.db[b]) b = i;
-  S.f0 = b * S.df; resetSession(); renderTone();
+  S.f0 = b * S.df; S.exact = false; resetSession(); renderTone();
 }
 function mainsHint(f) {
-  var k = Math.round(f / 50);
-  if (k >= 1 && k <= 10 && Math.abs(f - k * 50) <= Math.max(2, f * 0.015))
+  if (f > 600) return 'Es un tono agudo. Suele venir de electrónica: fuentes de alimentación, cargadores, reguladores de luz o bobinas que silban.';
+  var k = Math.round(f / 50), off = Math.abs(f - k * 50);
+  if (S.exact && k >= 1 && k <= 10 && off > 0.12 * k + 0.1) {
+    if (off <= Math.max(2, f * 0.03)) return 'Está cerca de ' + (k * 50) + ' Hz pero no coincide con la red eléctrica. Eso apunta a algo que gira, como el motor de una nevera, una bomba, un ventilador o un extractor, más que a un transformador.';
+    return 'No es múltiplo de 50 Hz. Apunta más a algo mecánico: un motor, un ventilador, una bomba o un extractor.';
+  }
+  if (k >= 1 && k <= 10 && off <= Math.max(2, f * 0.015))
     return (k === 1 ? 'Coincide con la red eléctrica (50 Hz)' : 'Coincide con ' + k + ' × 50 Hz, un armónico de la red eléctrica') + '. Suele venir de transformadores, cargadores, neveras, luces LED o fluorescentes.';
   return 'No es múltiplo de 50 Hz. Apunta más a algo mecánico: un motor, un ventilador, una bomba o un extractor.';
 }
 function renderTone() {
-  $('freqChip').textContent = S.f0 ? fmt(S.f0, 0) + ' Hz' : 'sin tono';
-  $('hint').textContent = S.f0 ? 'Sigo el tono de ' + fmt(S.f0, 0) + ' Hz. ' + mainsHint(S.f0) : 'No he encontrado un tono que destaque. Acércate a donde más se oiga y vuelve a detectar, o toca la gráfica.';
+  var fd = S.exact && S.f0 < 1000 ? 1 : 0;
+  $('freqChip').textContent = S.f0 ? fmt(S.f0, fd) + ' Hz' : 'sin tono';
+  $('hint').textContent = S.f0 ? 'Sigo el tono de ' + fmt(S.f0, fd) + ' Hz. ' + mainsHint(S.f0) : 'No he encontrado un tono que destaque. Prueba la escucha profunda, que tarda 20 segundos y ve tonos mucho más débiles.';
   $('chips').innerHTML = S.peaks.map(function (p) {
     var on = S.f0 && Math.abs(p.f - S.f0) < 2.5;
     return '<button class="chip num" type="button" aria-pressed="' + (on ? 'true' : 'false') + '" data-f="' + p.f + '">' + fmt(p.f, 0) + ' Hz · +' + fmt(p.prom, 0) + ' dB</button>';
@@ -418,8 +534,10 @@ function tick() {
     for (k = 0; k < S.K; k++) { var v = S.buf[k]; v = (v > -200 && v < 60) ? v : -160; S.sp.db[k] = v; if (v > top) top = v; }
     S.dead = top < -150 ? S.dead + 1 : 0;
   }
-  for (k = 0; k < S.K; k++) { var p = Math.pow(10, S.sp.db[k] / 10); S.slowP[k] = S.n ? S.slowP[k] + 0.1 * (p - S.slowP[k]) : p; S.slow.db[k] = 10 * Math.log10(S.slowP[k] + 1e-20); }
-  if (S.n % 4 === 0) wfRow();
+  var sdb = S.slow.db, cur = S.sp.db;
+  if (!S.n || S.dead > 0) sdb.set(cur); else for (k = 0; k < S.K; k++) sdb[k] += 0.1 * (cur[k] - sdb[k]);
+  if (S.deep && !S.deep.done) deepTick(now);
+  if (S.n % 4 === 0 && (S.demo || S.dead === 0)) wfRow();
   if (S.phase === 'detect') {
     if (!S.demo && S.dead > 0) { S.t0 = now; $('detectMsg').textContent = S.dead > 30 ? 'No me llega sonido del micrófono. Toca la pantalla una vez.' : 'Quédate quieto y en silencio unos segundos.'; }
     if (now - S.t0 > 500) { for (k = 0; k < S.K; k++) S.acc[k] += Math.pow(10, S.sp.db[k] / 10); S.accN++; }
@@ -430,29 +548,38 @@ function tick() {
   render(now);
 }
 function measure(now) {
-  var lv = toneLevel(S.sp, S.f0), v = S.mode === 'level' ? lv.db : lv.prom;
-  S.raw.push(v); if (S.raw.length > 9) S.raw.shift();
-  var m = median(S.raw);
-  S.L = S.L === null ? m : S.L + 0.35 * (m - S.L);
-  S.promS = S.promS === null ? lv.prom : S.promS + 0.12 * (lv.prom - S.promS);
-  if (lv.prom > 12) S.f0 += 0.05 * (lv.f - S.f0);
-  if (S.raw.length >= 9) {
-    if (S.L > S.max) { S.max = S.L; S.maxAt = { step: S.steps, x: S.prev.x, y: S.prev.y }; }
-    if (S.L < S.min) S.min = S.L;
+  // Normal: the browser's own spectrum, 15 readings a second. Sensitive: a much narrower filter on the raw audio, slower but it digs out weak tones.
+  var sens = sensOn(), lv = null;
+  if (!sens) lv = toneLevel(S.sp, S.f0);
+  else if (S.n % 4 === 0) lv = zoomTone(S.rb, S.rbPos, S.rbFill, S.sr, S.f0, S.sens === 2 ? 5.4 : 2.7);
+  if (lv) {
+    S.v = S.mode === 'level' ? lv.db : lv.prom;
+    S.raw.push(S.v); if (S.raw.length > S.rawN) S.raw.shift();
+    var m = median(S.raw);
+    S.L = S.L === null ? m : S.L + (sens ? 0.6 : 0.35) * (m - S.L);
+    S.promS = S.promS === null ? lv.prom : S.promS + (sens ? 0.4 : 0.12) * (lv.prom - S.promS);
+    if (lv.prom > 12) S.f0 += (sens ? 0.15 : 0.05) * (lv.f - S.f0);
+    if (isReady()) {
+      if (S.L > S.max) { S.max = S.L; S.maxAt = { step: S.steps, x: S.prev.x, y: S.prev.y }; }
+      if (S.L < S.min) S.min = S.L;
+    }
   }
-  if (S.n % 3 === 0 && S.raw.length >= 9) {
+  if (S.L === null) return;
+  if (S.n % 3 === 0 && isReady()) {
     S.hist.push(S.L); if (S.hist.length > 300) S.hist.shift();
     var h = S.hist, n = h.length;
     if (n >= 16) {
       var a = 0, b = 0, i;
       for (i = 1; i <= 8; i++) { a += h[n - i]; b += h[n - 8 - i]; }
       var d = (a - b) / 8;
-      if (d > 1.2) S.trend = 1; else if (d < -1.2) S.trend = -1; else if (Math.abs(d) < 0.6) S.trend = 0;
+      // A weak tone wobbles by itself, so it has to move further before I call it a rise or a fall.
+      var rho = Math.pow(10, ((S.promS || 0) - 1.6) / 10), thr = Math.max(1.2, 1.5 * 8.7 / Math.sqrt(2 * Math.max(1, rho)));
+      if (d > thr) S.trend = 1; else if (d < -thr) S.trend = -1; else if (Math.abs(d) < thr / 2) S.trend = 0;
     }
     S.target = computeTarget();
   }
   if (S.cap) {
-    S.cap.sum += v; S.cap.n++;
+    S.cap.sum += S.v; S.cap.n++;
     if (now - S.cap.t0 > 3000) {
       S.marks.push({ id: S.nextMark, name: 'Sitio ' + S.nextMark, v: S.cap.sum / S.cap.n, x: S.pos.x, y: S.pos.y }); S.nextMark++;
       S.cap = null; $('markBtn').disabled = false; $('markBtn').textContent = 'Marcar este sitio'; renderMarks();
@@ -485,13 +612,14 @@ function dirWord(rel) {
 }
 function guidance() {
   if (!S.demo && S.dead > 30) return 'No me llega sonido del micrófono. Toca la pantalla; si sigue igual, pulsa Parar y vuelve a empezar.';
-  if (!S.f0) return 'No encuentro un tono claro. Abre «Espectro» más abajo y toca el pico que sospeches, o acércate y vuelve a detectar.';
-  if (S.L === null || S.raw.length < 9 || !isFinite(S.max)) return 'Midiendo…';
+  if (!S.f0) return 'No encuentro un tono claro. Si lo oyes pero es muy suave, usa la escucha profunda.';
+  if (S.L === null || !isReady() || !isFinite(S.max)) return sensOn() ? 'Midiendo con alta sensibilidad. Quédate quieto unos segundos…' : 'Midiendo…';
   var drop = S.max - S.L, back = S.maxAt ? S.steps - S.maxAt.step : 0, tg = S.target, rel = tg ? wrap(tg.bearing - S.heading) : 0;
   if (S.promS < 8 && drop > 6) return 'Aquí casi no se distingue. Vuelve hacia donde sonaba más.';
+  var slow = sensOn() ? ' Ve muy despacio: tardo ' + (S.sens === 2 ? 6 : 3) + ' s en reaccionar.' : '';
   if (S.trend > 0) return 'Sube. Sigue por aquí.';
   if (S.trend < 0) return drop > 2 && back >= 2 ? 'Baja. El punto más fuerte quedó ' + back + ' pasos atrás.' : 'Baja. Te estás alejando.';
-  if (drop <= 1.5) return S.motionOK && S.steps < 3 ? 'Camina despacio y mira si sube o baja.' : 'Este es el punto más fuerte hasta ahora. Prueba un paso hacia cada lado.';
+  if (drop <= 1.5) return S.motionOK && S.steps < 3 ? 'Camina despacio y mira si sube o baja.' + slow : 'Este es el punto más fuerte hasta ahora. Prueba un paso hacia cada lado.';
   if (tg && tg.type === 'grad') return 'Estable. Parece más fuerte ' + dirWord(rel) + '.';
   if (tg && tg.type === 'max') return 'Estable, ' + fmt(drop) + ' dB bajo el máximo, que queda ' + dirWord(rel) + ' a unos ' + Math.max(1, Math.round(tg.dist)) + ' m.';
   return 'Estable, ' + fmt(drop) + ' dB bajo el máximo. Camina para comparar.';
@@ -499,7 +627,7 @@ function guidance() {
 var lastGuide = '';
 function render(now) {
   if (S.phase !== 'track') return;
-  var ready = S.L !== null && S.raw.length >= 9 && isFinite(S.max), h = ready ? heatOf(S.L) : 0, col = heatRGB(h);
+  var ready = S.L !== null && isReady() && isFinite(S.max), h = ready ? heatOf(S.L) : 0, col = heatRGB(h);
   document.documentElement.style.setProperty('--heat', ready ? col : '#8fa0b5');
   var relDb = ready ? Math.min(0, S.L - S.max) : 0; $('big').textContent = ready ? (relDb > -0.05 ? '0,0' : fmt(relDb)) : '–';
   $('state').textContent = !ready ? '' : S.trend > 0 ? 'Sube ▲' : S.trend < 0 ? 'Baja ▼' : 'Estable';
@@ -511,6 +639,7 @@ function render(now) {
   else if (p >= 8) { c.className = 'pill faint'; c.textContent = 'tono débil'; }
   else { c.className = 'pill none'; c.textContent = 'no se distingue'; }
   if (S.n % 5 === 0) { var gtxt = guidance(); if (gtxt !== lastGuide) { $('guide').textContent = gtxt; lastGuide = gtxt; } }
+  $('deepBtn2').hidden = !!S.f0 || !S.proc;
   var hasMap = S.heading !== null;
   $('map').hidden = !hasMap; $('mapNote').hidden = hasMap || S.n < 45;
   if (hasMap) drawMap(h);
@@ -600,6 +729,22 @@ function drawHist(col) {
 }
 var SPAD = { l: 6, r: 6, t: 8, b: 22 };
 function sx(f, w) { return SPAD.l + Math.log(f / FLO) / Math.log(FHI / FLO) * (w - SPAD.l - SPAD.r); }
+function ticksFor(hi) { return hi > 1000 ? [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000] : [20, 50, 100, 200, 500, 1000]; }
+function axis(g, w, h, hi) {
+  g.font = '11px system-ui, sans-serif'; g.textBaseline = 'top'; g.lineWidth = 1;
+  ticksFor(hi).forEach(function (f) {
+    var x = Math.round(SPAD.l + Math.log(f / FLO) / Math.log(hi / FLO) * (w - SPAD.l - SPAD.r)) + 0.5;
+    g.strokeStyle = '#28374e'; g.beginPath(); g.moveTo(x, SPAD.t); g.lineTo(x, h - SPAD.b); g.stroke();
+    g.fillStyle = '#8fa0b5'; g.textAlign = f === 20 ? 'left' : f === hi ? 'right' : 'center';
+    g.fillText((f >= 1000 && hi > 1000 ? f / 1000 + 'k' : f) + (f === hi || f === 10000 ? ' Hz' : ''), x, h - SPAD.b + 5);
+  });
+}
+function setRange(hi) {
+  FHI = hi;
+  if (WF.cv) { for (var x = 0; x <= WF.w; x++) WF.map[x] = FLO * Math.pow(FHI / FLO, x / WF.w) / S.df; WF.g.fillStyle = '#0f1826'; WF.g.fillRect(0, 0, WF.w, WF.cv.height); WF.lo = null; WF.hi = -Infinity; }
+  $('rangeLow').setAttribute('aria-pressed', hi <= 1000 ? 'true' : 'false'); $('rangeAll').setAttribute('aria-pressed', hi > 1000 ? 'true' : 'false');
+  if (S.phase === 'track' && $('specBox').open) { drawSpec(); drawWfall(); }
+}
 function drawSpec() {
   var c = prep($('spec')); if (!c) return;
   var g = c.g, w = c.w, h = c.h, sp = S.slow, i, hi = -Infinity;
@@ -608,18 +753,76 @@ function drawSpec() {
   var top = hi + 4, bot = top - 70, ph = h - SPAD.t - SPAD.b;
   function y(db) { return SPAD.t + (top - Math.max(bot, db)) / (top - bot) * ph; }
   g.font = '11px system-ui, sans-serif'; g.textBaseline = 'top'; g.lineWidth = 1;
-  [20, 50, 100, 200, 500, 1000].forEach(function (f) {
-    var x = Math.round(sx(f, w)) + 0.5; g.strokeStyle = '#28374e'; g.beginPath(); g.moveTo(x, SPAD.t); g.lineTo(x, h - SPAD.b); g.stroke();
-    g.fillStyle = '#8fa0b5'; g.textAlign = f === 20 ? 'left' : f === 1000 ? 'right' : 'center'; g.fillText(f + (f === 1000 ? ' Hz' : ''), x, h - SPAD.b + 5);
-  });
-  g.beginPath(); var first = true, x = 0;
-  for (i = Math.ceil(FLO / sp.df); i * sp.df <= FHI && i < sp.db.length; i++) { x = sx(i * sp.df, w); if (first) { g.moveTo(x, y(sp.db[i])); first = false; } else g.lineTo(x, y(sp.db[i])); }
+  axis(g, w, h, FHI);
+  g.beginPath(); var first = true, x = 0, px = -1, pmax = -Infinity, xi;
+  for (i = Math.ceil(FLO / sp.df); i * sp.df <= FHI && i < sp.db.length; i++) {
+    x = sx(i * sp.df, w); xi = Math.floor(x * 2);
+    if (xi !== px) { if (px >= 0) { if (first) { g.moveTo(px / 2, y(pmax)); first = false; } else g.lineTo(px / 2, y(pmax)); } px = xi; pmax = sp.db[i]; }
+    else if (sp.db[i] > pmax) pmax = sp.db[i];
+  }
+  if (px >= 0) g.lineTo(px / 2, y(pmax));
   g.strokeStyle = '#f0b03f'; g.lineWidth = 1.5; g.lineJoin = 'round'; g.stroke();
   g.lineTo(x, h - SPAD.b); g.lineTo(sx(FLO, w), h - SPAD.b); g.closePath(); g.globalAlpha = 0.12; g.fillStyle = '#f0b03f'; g.fill(); g.globalAlpha = 1;
   if (S.f0) {
     var fxp = Math.round(sx(S.f0, w)) + 0.5; g.setLineDash([4, 3]); g.strokeStyle = '#eef2f7'; g.lineWidth = 1; g.beginPath(); g.moveTo(fxp, SPAD.t); g.lineTo(fxp, h - SPAD.b); g.stroke(); g.setLineDash([]);
   }
 }
+/* Deep listening: 20 s of raw audio, very fine spectrum, then list the steady tones that stand out. */
+function deepStart() {
+  if (!S.proc || S.phase !== 'track' || (S.deep && !S.deep.done)) return;
+  S.deep = { buf: new Float32Array(Math.round(S.sr * 20)), len: 0, rec: true, done: false, t0: performance.now() };
+  var b = $('specBox'); b.open = true;
+  $('deepBox').hidden = false; $('deep').hidden = true; $('deepChips').innerHTML = ''; $('deepBtn').disabled = $('deepBtn2').disabled = true;
+  $('deepMsg').textContent = 'Escuchando 20 segundos. Deja el móvil quieto, mejor apoyado sobre algo blando con el borde inferior libre, y no hagas ruido.';
+  setTimeout(function () { $('deepBox').scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 50);
+}
+function deepTick(now) {
+  var d = S.deep;
+  $('deepProg').firstElementChild.style.width = Math.min(100, d.len / d.buf.length * 100) + '%';
+  if (d.rec && now - d.t0 > 35000) { d.done = true; d.buf = null; $('deepMsg').textContent = 'El micrófono se ha cortado a mitad. Pulsa otra vez.'; $('deepBtn').disabled = $('deepBtn2').disabled = false; return; }
+  if (!d.rec) { d.done = true; $('deepMsg').textContent = 'Analizando…'; setTimeout(deepFinish, 60); }
+}
+function deepFinish() {
+  var d = S.deep; if (!d || !d.buf) return;
+  var sp = welchLong(d.buf, d.len, S.sr, 131072); d.buf = null;
+  var floorAt = deepFloor(sp); d.peaks = deepPeaks(sp, floorAt, 7, 6);
+  // contrast curve for the plot, one value per column on a 20 Hz to 16 kHz log axis
+  var NC = 360, cols = new Float32Array(NC), x, i;
+  for (x = 0; x < NC; x++) {
+    var a = Math.max(2, Math.floor(FLO * Math.pow(16000 / FLO, x / NC) / sp.df)), b = Math.min(sp.db.length - 1, Math.ceil(FLO * Math.pow(16000 / FLO, (x + 1) / NC) / sp.df)), v = -99;
+    for (i = a; i <= b; i++) { var pr = sp.db[i] - floorAt(i); if (pr > v) v = pr; }
+    cols[x] = v;
+  }
+  d.cols = cols;
+  $('deepProg').firstElementChild.style.width = '0%'; $('deepBtn').disabled = $('deepBtn2').disabled = false;
+  $('deep').hidden = false; drawDeep();
+  if (d.peaks.length) {
+    $('deepMsg').textContent = (d.peaks.length === 1 ? 'He encontrado un tono estable.' : 'He encontrado ' + d.peaks.length + ' tonos estables, del más claro al más débil.') + ' Toca uno para seguirlo; ajusto la sensibilidad sola.';
+    $('deepChips').innerHTML = d.peaks.map(function (p) { return '<button class="chip num" type="button" data-f="' + p.f + '" data-p="' + p.prom + '">' + fmt(p.f, p.f < 1000 ? 1 : 0) + ' Hz · +' + fmt(p.prom, 0) + ' dB</button>'; }).join('');
+  } else {
+    $('deepMsg').textContent = 'No aparece ningún tono estable por encima del ruido del micrófono. Repite pegando el borde inferior del móvil a la pared, al suelo o al aparato donde más lo oigas. Si lo oyes igual de fuerte con los oídos tapados o fuera de casa, puede que no sea un sonido del ambiente.';
+  }
+}
+function drawDeep() {
+  var d = S.deep, c = prep($('deep')); if (!c || !d || !d.cols) return;
+  var g = c.g, w = c.w, h = c.h, n = d.cols.length, top = 12, i;
+  for (i = 0; i < n; i++) if (d.cols[i] + 3 > top) top = d.cols[i] + 3;
+  var bot = -4, ph = h - SPAD.t - SPAD.b, pw = w - SPAD.l - SPAD.r;
+  function y(v) { return SPAD.t + (top - Math.max(bot, v)) / (top - bot) * ph; }
+  axis(g, w, h, 16000);
+  g.setLineDash([3, 4]); g.strokeStyle = '#5f7088'; g.beginPath(); g.moveTo(SPAD.l, y(7)); g.lineTo(w - SPAD.r, y(7)); g.stroke(); g.setLineDash([]);
+  g.beginPath(); for (i = 0; i < n; i++) { var x = SPAD.l + (i + 0.5) / n * pw; if (i) g.lineTo(x, y(d.cols[i])); else g.moveTo(x, y(d.cols[i])); }
+  g.strokeStyle = '#f0b03f'; g.lineWidth = 1.5; g.lineJoin = 'round'; g.stroke();
+  g.fillStyle = '#eef2f7';
+  d.peaks.forEach(function (p) { var x = SPAD.l + Math.log(p.f / FLO) / Math.log(16000 / FLO) * pw; g.beginPath(); g.arc(x, y(p.prom), 3.5, 0, 7); g.fill(); });
+}
+function trackDeep(f, prom) {
+  if (f > 1000 && FHI <= 1000) setRange(16000);
+  S.sens = prom >= 19 ? 0 : prom >= 12 ? 1 : 2; $('sens' + S.sens).checked = true;
+  S.f0 = f; S.exact = true; resetSession(); renderTone();
+  $('deepMsg').textContent = 'Sigo el tono de ' + fmt(f, f < 1000 ? 1 : 0) + ' Hz' + (S.sens ? ' con sensibilidad ' + (S.sens === 2 ? 'máxima: el número tarda unos 6 s en reaccionar. Avanza un par de pasos, párate y espera.' : 'alta: el número tarda unos 3 s en reaccionar. Camina muy despacio.') : '.') + ' Sube arriba para ver la medida.';
+}
+
 /* Waterfall: one row of colour per instant, newest on top, same frequency axis as the spectrum. */
 var WF = { w: 720, rows: 120, rh: 2, cv: null };
 function wfInit() {
@@ -640,11 +843,14 @@ function wfInit() {
 }
 function wfRow() {
   var db = S.slow.db, K = db.length, b0 = Math.ceil(FLO / S.df), b1 = Math.min(K - 1, Math.floor(FHI / S.df)), i, x, r, o;
-  var med = median(db.subarray(b0, b1 + 1)), mx = -Infinity;
+  var sub = [], sk = Math.max(1, Math.floor((b1 - b0) / 400)), mx = -Infinity;
+  for (i = b0; i <= b1; i += sk) sub.push(db[i]);
+  var med = median(sub);
   for (i = b0; i <= b1; i++) if (db[i] > mx) mx = db[i];
-  WF.lo = WF.lo === null ? med - 4 : WF.lo + 0.05 * (med - 4 - WF.lo);
+  WF.n = WF.lo === null ? 0 : WF.n + 1;
+  WF.lo = WF.lo === null ? med - 4 : WF.lo + (WF.n < 12 ? 0.4 : 0.05) * (med - 4 - WF.lo);
   WF.hi = Math.max(mx + 2, WF.hi - 0.05);
-  var lo = WF.lo, span = Math.max(30, WF.hi - lo), d = WF.img.data;
+  var lo = WF.lo, span = Math.max(18, WF.hi - lo), d = WF.img.data;
   function at(c) { var i0 = Math.min(K - 2, Math.floor(c)); return db[i0] + (db[i0 + 1] - db[i0]) * (c - i0); }
   for (x = 0; x < WF.w; x++) {
     var a = WF.map[x], b = WF.map[x + 1], v = Math.max(at(a), at(b));
@@ -660,7 +866,7 @@ function drawWfall() {
   var g = c.g, w = c.w, h = c.h, pw = w - SPAD.l - SPAD.r;
   g.drawImage(WF.cv, 0, 0, WF.w, WF.cv.height, SPAD.l, 0, pw, h);
   g.globalAlpha = 0.22; g.strokeStyle = '#eef2f7'; g.lineWidth = 1;
-  [50, 100, 200, 500].forEach(function (f) { var x = Math.round(sx(f, w)) + 0.5; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); });
+  (FHI > 1000 ? [100, 1000, 10000] : [50, 100, 200, 500]).forEach(function (f) { var x = Math.round(sx(f, w)) + 0.5; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); });
   g.globalAlpha = 1;
   if (S.f0) {
     var fx = sx(S.f0, w); g.fillStyle = '#eef2f7';
@@ -694,7 +900,7 @@ function simFrame(now) {
   var add = [[0, 0], [1, -6], [-1, -6], [2, -22], [-2, -22]];
   for (k = 0; k < add.length; k++) S.sp.db[b + add[k][0]] = 10 * Math.log10(Math.pow(10, S.sp.db[b + add[k][0]] / 10) + Math.pow(10, (tone + add[k][1]) / 10));
   var b2 = Math.round(200 / S.df); S.sp.db[b2] = 10 * Math.log10(Math.pow(10, S.sp.db[b2] / 10) + Math.pow(10, (tone - 14) / 10));
-  if (S.phase === 'track' && S.raw && S.raw.length >= 9 && SIM.i < SIM.way.length && now - SIM.tStep > 560) {
+  if (S.phase === 'track' && S.raw && isReady() && SIM.i < SIM.way.length && now - SIM.tStep > 560) {
     var t = SIM.way[SIM.i], dx = t[0] - SIM.x, dy = t[1] - SIM.y, dist = Math.hypot(dx, dy);
     if (dist < STEP * 0.6) { SIM.i++; return; }
     S.heading = Math.atan2(dx, dy); SIM.x += dx / dist * STEP; SIM.y += dy / dist * STEP; SIM.tStep = now; onStep(now);
@@ -707,6 +913,13 @@ $('demoBtn').addEventListener('click', function () { start(true); });
 $('stopBtn').addEventListener('click', stop);
 $('freqChip').addEventListener('click', function () { var b = $('specBox'); b.open = true; b.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
 $('redetect').addEventListener('click', beginDetect);
+$('deepBtn').addEventListener('click', deepStart);
+$('deepBtn2').addEventListener('click', deepStart);
+$('deepChips').addEventListener('click', function (ev) { var b = ev.target.closest('[data-f]'); if (b) trackDeep(parseFloat(b.dataset.f), parseFloat(b.dataset.p)); });
+$('rangeLow').addEventListener('click', function () { setRange(1000); });
+$('rangeAll').addEventListener('click', function () { setRange(16000); });
+['sens0', 'sens1', 'sens2'].forEach(function (id) { $(id).addEventListener('change', function () { if (this.checked) { S.sens = +this.value; resetSession(); } }); });
+window.addEventListener('resize', function () { if (S.deep && S.deep.cols) drawDeep(); });
 $('resetBtn').addEventListener('click', resetSession);
 $('markBtn').addEventListener('click', function () {
   if (S.cap || !S.f0 || S.phase !== 'track') return;
