@@ -65,6 +65,8 @@ canvas{display:block;width:100%}
 #hist{height:64px}
 #spec{height:110px;touch-action:manipulation}
 #wfall{height:240px;touch-action:manipulation;border-radius:8px;background:#0f1826}
+#wfall.selecting{touch-action:none;cursor:crosshair;outline:2px solid var(--warm);outline-offset:2px}
+#selBox{display:flex;flex-direction:column;gap:10px}
 .scale{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted)}
 .scale i{flex:1;height:8px;border-radius:4px;background:linear-gradient(90deg,#0f1826,#1f3b73 20%,#4f8fd9 40%,#5fd0a0 58%,#f0b03f 75%,#f0553a 90%,#fff0dc)}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
@@ -155,6 +157,15 @@ ul.tips{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:8px}
       <canvas id="spec" tabindex="0" aria-label="Espectro en directo entre 20 y 1000 hercios"></canvas>
       <canvas id="wfall" tabindex="0" aria-label="Cascada: espectro de los últimos 30 segundos, lo más reciente arriba"></canvas>
       <div class="scale"><span>débil</span><i></i><span>fuerte</span></div>
+      <button class="btn ghost" id="selBtn" type="button" aria-pressed="false">Seleccionar zona y escuchar</button>
+      <div id="selBox" hidden>
+        <p class="small" id="selMsg" aria-live="polite"></p>
+        <div class="two">
+          <button class="btn" id="playBtn" type="button" disabled>Reproducir</button>
+          <button class="btn ghost" id="pitchBtn" type="button" aria-pressed="false" disabled>4× más agudo</button>
+        </div>
+        <p class="small muted">El altavoz del iPhone apenas suena por debajo de unos 200 Hz. Con «4× más agudo» un zumbido de 100 Hz se oye a 400 Hz. Mientras suena, la medida se detiene para que el micrófono no se escuche a sí mismo.</p>
+      </div>
       <p class="small muted">Arriba, el espectro de ahora. Debajo, la cascada: cada fila es un instante y lo más reciente entra por arriba. Una raya vertical que no se mueve es un tono constante. Toca cualquiera de las dos gráficas, o uno de estos, para seguir otro tono.</p>
       <div class="chips" id="chips"></div>
       <button class="btn ghost" id="redetect" type="button">Volver a detectar aquí</button>
@@ -356,6 +367,26 @@ function zoomTone(rb, wpos, filled, sr, f0, T) {
   for (i = 0; i < 16; i++) { d = W + 2 + i / Tw; fl.push(pw(d)); fl.push(pw(-d)); }
   return { db: 10 * Math.log10(best + 1e-30), f: f0 + bd, prom: 10 * Math.log10((best + 1e-30) / (median(fl) + 1e-30)) };
 }
+// Keep only f1..f2 of a recording: overlapped FFT frames, silence everything outside the band, add the frames back together.
+function bandFilter(x, sr, f1, f2) {
+  var N = 16384, H = N / 4, n = x.length, y = new Float32Array(n), w = new Float64Array(N), re = new Float64Array(N), im = new Float64Array(N), gain = new Float32Array(N / 2 + 1), df = sr / N, i, j, k;
+  for (i = 0; i < N; i++) w[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / N);
+  var t1 = Math.max(2 * df, f1 * 0.03), t2 = Math.max(2 * df, f2 * 0.03);
+  for (k = 0; k <= N / 2; k++) {
+    var f = k * df, a = Math.max(0, Math.min(1, (f - (f1 - t1)) / t1)), b = Math.max(0, Math.min(1, (f2 + t2 - f) / t2));
+    gain[k] = a * a * (3 - 2 * a) * b * b * (3 - 2 * b);
+  }
+  for (var s0 = -N + H; s0 < n; s0 += H) {
+    for (i = 0; i < N; i++) { j = s0 + i; re[i] = j >= 0 && j < n ? x[j] * w[i] : 0; im[i] = 0; }
+    fft(re, im);
+    for (k = 0; k <= N / 2; k++) { re[k] *= gain[k]; im[k] *= gain[k]; if (k && k < N / 2) { re[N - k] *= gain[k]; im[N - k] *= gain[k]; } }
+    fft(im, re); // inverse transform: with the two halves swapped, the signal comes back in re, times N
+    for (i = 0; i < N; i++) { j = s0 + i; if (j >= 0 && j < n) y[j] += re[i] * w[i]; }
+  }
+  var norm = 1 / (N * 1.5);
+  for (i = 0; i < n; i++) y[i] *= norm;
+  return y;
+}
 /*CORE-END*/
 
 var $ = function (id) { return document.getElementById(id); };
@@ -383,7 +414,7 @@ function fail(msg) { var e = $('err'); e.textContent = msg; e.hidden = false; $(
 async function start(demo) {
   $('err').hidden = true; $('startBtn').disabled = true;
   S.demo = demo; S.n = 0; S.f0 = null; S.peaks = []; S.marks = []; S.heading = null; S.hs = null; S.motionOK = false; S.vib2 = null; S.vg = null; S.lastMo = 0;
-  S.stepDet = new StepDetector(); S.settings = null; S.dead = 0; S.proc = null; S.deep = null; FHI = 1000;
+  S.stepDet = new StepDetector(); S.settings = null; S.dead = 0; S.proc = null; S.deep = null; S.sel = null; S.total = 0; FHI = 1000;
   if (demo) {
     S.df = 48000 / 32768; S.K = Math.ceil(FMAX / S.df) + 1;
   } else {
@@ -417,7 +448,7 @@ async function start(demo) {
     S.df = S.ctx.sampleRate / S.an.fftSize; S.K = Math.ceil(FMAX / S.df) + 1;
     S.nextBeep = 0; S.sr = S.ctx.sampleRate;
     // Raw samples for the high-sensitivity tools.
-    S.rb = new Float32Array(Math.round(S.sr * 8)); S.rbPos = 0; S.rbFill = 0;
+    S.rb = new Float32Array(Math.round(S.sr * 34)); S.rbPos = 0; S.total = 0; S.validFrom = 0; S.holdUntil = 0;
     if (S.ctx.createScriptProcessor) { S.proc = S.ctx.createScriptProcessor(4096, 1, 1); S.proc.onaudioprocess = onAudio; src.connect(S.proc); S.proc.connect(mute); }
     if (S.settings && S.settings.autoGainControl === true && S.settings.echoCancellation === true) { S.mode = 'contrast'; $('modeContrast').checked = true; }
     wake();
@@ -426,12 +457,12 @@ async function start(demo) {
   S.slow = { df: S.df, db: new Float32Array(S.K) };
   wfInit(); resetSession();
   $('intro').hidden = true; $('app').hidden = false; $('simTag').hidden = !demo; $('soundBtn').disabled = demo;
-  $('deepBtn').disabled = $('deepBtn2').disabled = !S.proc; $('deepBox').hidden = true; setRange(1000);
+  $('deepBtn').disabled = $('deepBtn2').disabled = $('selBtn').disabled = !S.proc; $('deepBox').hidden = true; setRange(1000); selUI();
   renderMarks(); beginDetect();
   S.timer = setInterval(tick, 66);
 }
 function stop() {
-  clearInterval(S.timer); S.phase = 'idle'; if (S.proc) { S.proc.onaudioprocess = null; S.proc = null; } S.deep = null;
+  selExit(); clearInterval(S.timer); S.phase = 'idle'; if (S.proc) { S.proc.onaudioprocess = null; S.proc = null; } S.deep = null;
   window.removeEventListener('devicemotion', onMotion); window.removeEventListener('deviceorientation', onOri); window.removeEventListener('deviceorientationabsolute', onOri);
   if (S.stream) { S.stream.getTracks().forEach(function (t) { t.stop(); }); S.stream = null; }
   if (S.ctx) { try { S.ctx.close(); } catch (e) {} S.ctx = null; }
@@ -448,7 +479,7 @@ document.addEventListener('touchend', function () { if (S.ctx && S.ctx.state !==
 function onAudio(e) {
   var x = e.inputBuffer.getChannelData(0), n = x.length, rb = S.rb, L = rb.length, p = S.rbPos, i;
   for (i = 0; i < n; i++) { rb[p] = x[i]; if (++p === L) p = 0; }
-  S.rbPos = p; S.rbFill = Math.min(L, S.rbFill + n);
+  S.rbPos = p; S.total += n;
   var d = S.deep;
   if (d && d.rec) { var m = Math.min(d.buf.length - d.len, n); d.buf.set(m === n ? x : x.subarray(0, m), d.len); d.len += m; if (d.len >= d.buf.length) d.rec = false; }
 }
@@ -485,6 +516,7 @@ function onStep(t) {
 
 /* ---------- measuring ---------- */
 function beginDetect() {
+  selExit();
   S.phase = 'detect'; S.t0 = performance.now(); S.acc = new Float64Array(S.K); S.accN = 0;
   $('detectPanel').hidden = false; $('readPanel').hidden = true;
 }
@@ -537,7 +569,7 @@ function tick() {
   var sdb = S.slow.db, cur = S.sp.db;
   if (!S.n || S.dead > 0) sdb.set(cur); else for (k = 0; k < S.K; k++) sdb[k] += 0.1 * (cur[k] - sdb[k]);
   if (S.deep && !S.deep.done) deepTick(now);
-  if (S.n % 4 === 0 && (S.demo || S.dead === 0)) wfRow();
+  if (S.n % 4 === 0 && (S.demo || S.dead === 0) && !(S.sel && S.sel.playing) && now >= (S.holdUntil || 0)) wfRow();
   if (S.phase === 'detect') {
     if (!S.demo && S.dead > 0) { S.t0 = now; $('detectMsg').textContent = S.dead > 30 ? 'No me llega sonido del micrófono. Toca la pantalla una vez.' : 'Quédate quieto y en silencio unos segundos.'; }
     if (now - S.t0 > 500) { for (k = 0; k < S.K; k++) S.acc[k] += Math.pow(10, S.sp.db[k] / 10); S.accN++; }
@@ -549,9 +581,10 @@ function tick() {
 }
 function measure(now) {
   // Normal: the browser's own spectrum, 15 readings a second. Sensitive: a much narrower filter on the raw audio, slower but it digs out weak tones.
+  if ((S.sel && S.sel.playing) || now < S.holdUntil) return;
   var sens = sensOn(), lv = null;
   if (!sens) lv = toneLevel(S.sp, S.f0);
-  else if (S.n % 4 === 0) lv = zoomTone(S.rb, S.rbPos, S.rbFill, S.sr, S.f0, S.sens === 2 ? 5.4 : 2.7);
+  else if (S.n % 4 === 0) lv = zoomTone(S.rb, S.rbPos, Math.min(S.rb.length, S.total - S.validFrom), S.sr, S.f0, S.sens === 2 ? 5.4 : 2.7);
   if (lv) {
     S.v = S.mode === 'level' ? lv.db : lv.prom;
     S.raw.push(S.v); if (S.raw.length > S.rawN) S.raw.shift();
@@ -611,6 +644,7 @@ function dirWord(rel) {
   return rel > 0 ? 'a tu derecha' : 'a tu izquierda';
 }
 function guidance() {
+  if (S.sel && S.sel.playing) return 'Medida en pausa mientras suena la selección.';
   if (!S.demo && S.dead > 30) return 'No me llega sonido del micrófono. Toca la pantalla; si sigue igual, pulsa Parar y vuelve a empezar.';
   if (!S.f0) return 'No encuentro un tono claro. Si lo oyes pero es muy suave, usa la escucha profunda.';
   if (S.L === null || !isReady() || !isFinite(S.max)) return sensOn() ? 'Midiendo con alta sensibilidad. Quédate quieto unos segundos…' : 'Midiendo…';
@@ -740,8 +774,8 @@ function axis(g, w, h, hi) {
   });
 }
 function setRange(hi) {
-  FHI = hi;
-  if (WF.cv) { for (var x = 0; x <= WF.w; x++) WF.map[x] = FLO * Math.pow(FHI / FLO, x / WF.w) / S.df; WF.g.fillStyle = '#0f1826'; WF.g.fillRect(0, 0, WF.w, WF.cv.height); WF.lo = null; WF.hi = -Infinity; }
+  selExit(); FHI = hi;
+  if (WF.cv) { for (var x = 0; x <= WF.w; x++) WF.map[x] = FLO * Math.pow(FHI / FLO, x / WF.w) / S.df; WF.g.fillStyle = '#0f1826'; WF.g.fillRect(0, 0, WF.w, WF.cv.height); WF.lo = null; WF.hi = -Infinity; WF.pos.fill(-1); }
   $('rangeLow').setAttribute('aria-pressed', hi <= 1000 ? 'true' : 'false'); $('rangeAll').setAttribute('aria-pressed', hi > 1000 ? 'true' : 'false');
   if (S.phase === 'track' && $('specBox').open) { drawSpec(); drawWfall(); }
 }
@@ -770,6 +804,7 @@ function drawSpec() {
 /* Deep listening: 20 s of raw audio, very fine spectrum, then list the steady tones that stand out. */
 function deepStart() {
   if (!S.proc || S.phase !== 'track' || (S.deep && !S.deep.done)) return;
+  selExit();
   S.deep = { buf: new Float32Array(Math.round(S.sr * 20)), len: 0, rec: true, done: false, t0: performance.now() };
   var b = $('specBox'); b.open = true;
   $('deepBox').hidden = false; $('deep').hidden = true; $('deepChips').innerHTML = ''; $('deepBtn').disabled = $('deepBtn2').disabled = true;
@@ -839,7 +874,7 @@ function wfInit() {
   }
   WF.map = new Float32Array(WF.w + 1);
   for (x = 0; x <= WF.w; x++) WF.map[x] = FLO * Math.pow(FHI / FLO, x / WF.w) / S.df;
-  WF.lo = null; WF.hi = -Infinity;
+  WF.lo = null; WF.hi = -Infinity; WF.pos = new Float64Array(WF.rows).fill(-1);
 }
 function wfRow() {
   var db = S.slow.db, K = db.length, b0 = Math.ceil(FLO / S.df), b1 = Math.min(K - 1, Math.floor(FHI / S.df)), i, x, r, o;
@@ -860,11 +895,12 @@ function wfRow() {
   }
   WF.g.drawImage(WF.cv, 0, WF.rh);
   WF.g.putImageData(WF.img, 0, 0);
+  WF.pos.copyWithin(1, 0); WF.pos[0] = S.demo ? -1 : S.total;
 }
 function drawWfall() {
   var c = prep($('wfall')); if (!c || !WF.cv) return;
   var g = c.g, w = c.w, h = c.h, pw = w - SPAD.l - SPAD.r;
-  g.drawImage(WF.cv, 0, 0, WF.w, WF.cv.height, SPAD.l, 0, pw, h);
+  g.drawImage(S.sel ? S.sel.cv : WF.cv, 0, 0, WF.w, WF.cv.height, SPAD.l, 0, pw, h);
   g.globalAlpha = 0.22; g.strokeStyle = '#eef2f7'; g.lineWidth = 1;
   (FHI > 1000 ? [100, 1000, 10000] : [50, 100, 200, 500]).forEach(function (f) { var x = Math.round(sx(f, w)) + 0.5; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); });
   g.globalAlpha = 1;
@@ -873,11 +909,105 @@ function drawWfall() {
     g.beginPath(); g.moveTo(fx - 6, 0); g.lineTo(fx + 6, 0); g.lineTo(fx, 9); g.closePath(); g.fill();
     g.beginPath(); g.moveTo(fx - 6, h); g.lineTo(fx + 6, h); g.lineTo(fx, h - 9); g.closePath(); g.fill();
   }
+  if (S.sel && S.sel.rect) {
+    var q = S.sel.rect, rx = SPAD.l + q.x0 * pw, rw = (q.x1 - q.x0) * pw, ry = q.y0 * h, rh = (q.y1 - q.y0) * h;
+    g.fillStyle = 'rgba(13,20,32,0.6)';
+    g.fillRect(SPAD.l, 0, pw, ry); g.fillRect(SPAD.l, ry + rh, pw, h - ry - rh); g.fillRect(SPAD.l, ry, rx - SPAD.l, rh); g.fillRect(rx + rw, ry, SPAD.l + pw - rx - rw, rh);
+    g.strokeStyle = '#eef2f7'; g.lineWidth = 2; g.strokeRect(rx, ry, rw, rh);
+  }
   g.font = '600 11px system-ui, sans-serif'; g.textAlign = 'right'; g.fillStyle = '#eef2f7'; g.shadowColor = '#0d1420'; g.shadowBlur = 4;
-  g.textBaseline = 'top'; g.fillText('ahora', w - SPAD.r - 5, 5);
+  g.textBaseline = 'top'; g.fillText(S.sel ? 'en pausa' : 'ahora', w - SPAD.r - 5, 5);
   g.textBaseline = 'bottom'; g.fillText('hace 30 s', w - SPAD.r - 5, h - 5);
   g.shadowBlur = 0;
 }
+/* Select a box on the waterfall (width = frequencies, height = time) and play back only that. */
+function selMsg(t) { $('selMsg').textContent = t; }
+function selUI() {
+  var s = S.sel, b = $('selBtn');
+  b.setAttribute('aria-pressed', s ? 'true' : 'false'); b.textContent = s ? 'Volver al directo' : 'Seleccionar zona y escuchar';
+  $('selBox').hidden = !s; $('wfall').classList.toggle('selecting', !!s);
+  $('playBtn').disabled = !(s && s.buf); $('playBtn').textContent = s && s.playing ? 'Parar' : 'Reproducir';
+  $('pitchBtn').disabled = !(s && s.buf); $('pitchBtn').setAttribute('aria-pressed', s && s.pitch ? 'true' : 'false');
+}
+function selEnter() {
+  if (!S.proc || S.phase !== 'track' || S.sel) return;
+  var cv = document.createElement('canvas'); cv.width = WF.w; cv.height = WF.cv.height; cv.getContext('2d').drawImage(WF.cv, 0, 0);
+  var L = S.rb.length, snap = new Float32Array(L), p = S.rbPos;
+  snap.set(S.rb.subarray(p)); snap.set(S.rb.subarray(0, p), L - p);
+  S.sel = { cv: cv, pos: WF.pos.slice(), snap: snap, base: S.total - L, rect: null, drag: null, buf: null, src: null, playing: false, pitch: false };
+  selMsg('Cascada en pausa. Arrastra un recuadro sobre ella: el ancho elige las frecuencias y el alto, el tiempo.');
+  selUI(); drawWfall();
+}
+function selExit() {
+  if (!S.sel) return;
+  selStop(); S.sel = null; selUI();
+  if (S.phase === 'track' && $('specBox').open) drawWfall();
+}
+function selStop() {
+  var s = S.sel; if (!s || !s.src) return;
+  try { s.src.stop(); } catch (e) {} try { s.src.disconnect(); } catch (e) {}
+  s.src = null; s.playing = false;
+  // what the microphone heard of the playback must not count as hum
+  S.validFrom = S.total; S.holdUntil = performance.now() + 1500;
+}
+function selPlay() {
+  var s = S.sel; if (!s || !s.buf) return;
+  selStop();
+  var src = S.ctx.createBufferSource(), g = S.ctx.createGain();
+  src.buffer = s.buf; src.loop = true; src.playbackRate.value = s.pitch ? 4 : 1; g.gain.value = 1; src.connect(g); g.connect(S.ctx.destination); src.start();
+  if (S.ctx.state !== 'running') S.ctx.resume().catch(function () {});
+  s.src = src; s.playing = true;
+}
+function selDescribe() {
+  var s = S.sel; if (!s || !s.buf) return;
+  var hz = function (f) { return fmt(f, f < 100 ? 1 : 0); };
+  selMsg('De ' + hz(s.f1) + ' a ' + hz(s.f2) + ' Hz, ' + fmt(s.dur) + ' s, en bucle y amplificado ' + fmt(s.gainDb, 0) + ' dB.' +
+    (s.pitch ? ' Suena 4 veces más agudo y más rápido: de ' + hz(s.f1 * 4) + ' a ' + hz(s.f2 * 4) + ' Hz.' : '') + (s.playing ? ' Sube el volumen del iPhone si no lo oyes.' : ''));
+}
+function selBuild() {
+  var s = S.sel, r = s.rect, sr = S.sr, i;
+  var f1 = FLO * Math.pow(FHI / FLO, r.x0), f2 = FLO * Math.pow(FHI / FLO, r.x1);
+  if (f2 < f1 * 1.03) f2 = f1 * 1.03;
+  if (f2 - f1 < 3) f2 = f1 + 3;
+  var rTop = Math.max(0, Math.min(WF.rows - 1, Math.floor(r.y0 * WF.rows))), rBot = Math.max(rTop, Math.min(WF.rows - 1, Math.ceil(r.y1 * WF.rows) - 1));
+  while (rBot > rTop && s.pos[rBot] < 0) rBot--;
+  if (s.pos[rTop] < 0) { s.rect = null; s.buf = null; selMsg('En esa parte todavía no hay sonido guardado. Dibuja el recuadro más arriba.'); selUI(); drawWfall(); return; }
+  // each row was drawn from roughly the previous second of sound
+  var aEnd = s.pos[rTop], aStart = s.pos[rBot] - Math.round(0.7 * sr);
+  if (aEnd - aStart < sr) aStart = aEnd - sr;
+  aStart = Math.max(aStart, s.base, 0);
+  if (aEnd - aStart < 0.3 * sr) { s.rect = null; s.buf = null; selMsg('Ahí hay muy poco sonido guardado. Espera unos segundos y vuelve a seleccionar.'); selUI(); drawWfall(); return; }
+  var y = bandFilter(s.snap.subarray(aStart - s.base, aEnd - s.base), sr, f1, f2), n = y.length, e = 0;
+  for (i = 0; i < n; i++) e += y[i] * y[i];
+  var rms = Math.sqrt(e / n), gain = rms > 0 ? Math.min(0.2 / rms, 1e5) : 1, fade = Math.min(Math.round(0.03 * sr), n >> 2);
+  for (i = 0; i < n; i++) { var v = y[i] * gain; y[i] = v > 0.95 ? 0.95 : v < -0.95 ? -0.95 : v; }
+  for (i = 0; i < fade; i++) { y[i] *= i / fade; y[n - 1 - i] *= i / fade; }
+  s.buf = S.ctx.createBuffer(1, n, sr); s.buf.getChannelData(0).set(y);
+  s.f1 = f1; s.f2 = f2; s.dur = n / sr; s.gainDb = 20 * Math.log10(gain);
+  s.pitch = Math.sqrt(f1 * f2) < 300; // the phone speaker cannot reproduce anything that low
+  selPlay(); selDescribe(); selUI();
+}
+(function () {
+  var wf = $('wfall');
+  function pt(ev) { var r = wf.getBoundingClientRect(); return { x: Math.max(0, Math.min(1, (ev.clientX - r.left - SPAD.l) / (r.width - SPAD.l - SPAD.r))), y: Math.max(0, Math.min(1, (ev.clientY - r.top) / r.height)) }; }
+  wf.addEventListener('pointerdown', function (ev) {
+    var s = S.sel; if (!s) return;
+    ev.preventDefault(); try { wf.setPointerCapture(ev.pointerId); } catch (e) {}
+    selStop(); var p = pt(ev); s.drag = p; s.rect = { x0: p.x, x1: p.x, y0: p.y, y1: p.y }; selUI(); drawWfall();
+  });
+  wf.addEventListener('pointermove', function (ev) {
+    var s = S.sel; if (!s || !s.drag) return;
+    ev.preventDefault(); var p = pt(ev);
+    s.rect = { x0: Math.min(s.drag.x, p.x), x1: Math.max(s.drag.x, p.x), y0: Math.min(s.drag.y, p.y), y1: Math.max(s.drag.y, p.y) }; drawWfall();
+  });
+  function end() {
+    var s = S.sel; if (!s || !s.drag) return;
+    s.drag = null; var q = s.rect, r = wf.getBoundingClientRect();
+    if ((q.x1 - q.x0) * r.width < 12 || (q.y1 - q.y0) * r.height < 12) { s.rect = null; s.buf = null; selMsg('Recuadro demasiado pequeño. Arrastra el dedo en diagonal para dibujarlo.'); selUI(); drawWfall(); return; }
+    selBuild(); drawWfall();
+  }
+  wf.addEventListener('pointerup', end); wf.addEventListener('pointercancel', end);
+})();
 function renderMarks() {
   $('marksPanel').hidden = !S.marks.length;
   var a = document.activeElement; if (a && a.dataset && a.dataset.mark) return;
@@ -913,6 +1043,9 @@ $('demoBtn').addEventListener('click', function () { start(true); });
 $('stopBtn').addEventListener('click', stop);
 $('freqChip').addEventListener('click', function () { var b = $('specBox'); b.open = true; b.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
 $('redetect').addEventListener('click', beginDetect);
+$('selBtn').addEventListener('click', function () { if (S.sel) selExit(); else selEnter(); });
+$('playBtn').addEventListener('click', function () { var s = S.sel; if (!s || !s.buf) return; if (s.playing) selStop(); else selPlay(); selDescribe(); selUI(); });
+$('pitchBtn').addEventListener('click', function () { var s = S.sel; if (!s || !s.buf) return; s.pitch = !s.pitch; if (s.src) s.src.playbackRate.value = s.pitch ? 4 : 1; selDescribe(); selUI(); });
 $('deepBtn').addEventListener('click', deepStart);
 $('deepBtn2').addEventListener('click', deepStart);
 $('deepChips').addEventListener('click', function (ev) { var b = ev.target.closest('[data-f]'); if (b) trackDeep(parseFloat(b.dataset.f), parseFloat(b.dataset.p)); });
@@ -931,6 +1064,7 @@ $('soundBtn').addEventListener('click', function () {
 });
 ['spec', 'wfall'].forEach(function (id) {
   $(id).addEventListener('click', function (ev) {
+    if (S.sel && id === 'wfall') return;
     var r = this.getBoundingClientRect(); setF0(FLO * Math.pow(FHI / FLO, (ev.clientX - r.left - SPAD.l) / (r.width - SPAD.l - SPAD.r)));
   });
 });
